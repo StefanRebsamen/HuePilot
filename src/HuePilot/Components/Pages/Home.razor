@@ -39,13 +39,6 @@
     </header>
 
     <section class="conversation" aria-label="Conversation" aria-live="polite">
-        @if (_messages.Count == 0)
-        {
-            <div class="welcome-card">
-                <h2>What kind of light do you need?</h2>
-                <p>Try “Turn on the desk lamp”, “Set the office to 40% brightness”, or “Activate the Relax scene”.</p>
-            </div>
-        }
         @foreach (var message in _messages)
         {
             <article class="message @message.Role">
@@ -74,12 +67,16 @@
     </form>
     <p class="privacy-note">Conversation context lasts only in this browser session.</p>
     <p class="setup-link"><a href="/resources">Browse Hue resources</a> · <a href="/setup">Hue Bridge setup</a></p>
+    <div class="reset-chat-row">
+        <button class="reset-chat" @onclick="ResetChat" disabled="@_busy">Reset chat</button>
+    </div>
 </main>
 
 @code {
     private readonly List<ChatMessageView> _messages = [];
     private readonly List<ChatTurn> _history = [];
     private string _request = "";
+    private string _conversationLog = "";
     private bool _busy;
     private bool _approachLoaded;
 
@@ -108,6 +105,17 @@
 
     private const string AiApproachPreferenceKey = "huepilot.ai-approach";
 
+    private void ResetChat()
+    {
+        if (_busy)
+            return;
+
+        _messages.Clear();
+        _history.Clear();
+        _request = "";
+        _conversationLog = "";
+    }
+
     private async Task SubmitAsync()
     {
         var request = _request.Trim();
@@ -116,11 +124,13 @@
 
         _request = "";
         _messages.Add(new ChatMessageView("user", request));
+        _conversationLog = "";
         _busy = true;
         try
         {
             var plan = await Conversation.PlanAsync(request, _history);
             _history.Add(new ChatTurn("user", request));
+            _conversationLog = AiDiagnostics.LastConversationLog;
 
             var response = new ChatMessageView("assistant", plan.AssistantMessage, AiConversationDetails());
             _messages.Add(response);
@@ -149,7 +159,7 @@
 
     private string AiConversationDetails()
     {
-        return AiTechnicalDetails.Format(AiApproachState.Current, AiDiagnostics.LastConversationLog, string.Equals(Configuration["AI:LogConversation"], "true", StringComparison.OrdinalIgnoreCase));
+        return AiTechnicalDetails.Format(AiApproachState.Current, _conversationLog, string.Equals(Configuration["AI:LogConversation"], "true", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class ChatMessageView(string role, string text, string? technicalDetails = null)
