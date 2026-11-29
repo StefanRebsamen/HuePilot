@@ -64,12 +64,15 @@ public sealed class HueV2EndpointTests(WebApplicationFactory<Program> factory) :
     }
 
     [Fact]
-    public async Task GetDashboard_LabelsRoomAndZoneGroups()
+    public async Task GetDashboard_ShowsGroupTabsWithoutScenes()
     {
         var dashboard = await _client.GetStringAsync("/");
 
-        Assert.Matches("class=\"group-type\"[^>]*>Room", dashboard);
-        Assert.Matches("class=\"group-type\"[^>]*>Zone", dashboard);
+        Assert.Contains("role=\"tablist\"", dashboard);
+        Assert.Matches("role=\"tab\"[^>]*aria-selected=\"true\"[^>]*>Rooms</button>", dashboard);
+        Assert.Matches("role=\"tab\"[^>]*aria-selected=\"false\"[^>]*>Zones</button>", dashboard);
+        Assert.Contains("role=\"tabpanel\"", dashboard);
+        Assert.DoesNotContain("Scenes", dashboard);
     }
 
     [Fact]

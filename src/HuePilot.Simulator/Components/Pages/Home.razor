@@ -3,54 +3,58 @@
 @implements IDisposable
 @inject SimulatorState State
 
-@foreach (var group in Snapshot.Rooms.Select(room => (Group: room, Type: "Room"))
-             .Concat(Snapshot.Zones.Select(zone => (Group: zone, Type: "Zone"))))
-{
-    <section class="room">
-        <header class="group-heading">
-            <span class="group-type">@group.Type</span>
-            <h2>@group.Group.Name</h2>
-        </header>
-        <div class="lights">
-            @foreach (var light in Snapshot.Lights.Where(light => group.Group.LightIds.Contains(light.Id)))
-            {
-                <article class="light @(light.IsOn ? "on" : "off")"
-                         style="--light-color: @ToCssColor(light.Color); --light-brightness: @ToCssPercentage(light.Brightness)">
-                    <h3>@light.Name</h3>
-                    <p class="light-status">
-                        @ColorName(light.Color) · @Math.Round(light.Brightness)%
-                    </p>
-                    <div class="actions">
-                        <button @onclick="() => SetPower(light.Id, !light.IsOn)">Turn @(light.IsOn ? "off" : "on")</button>
-                        <input aria-label="@light.Name brightness" type="range" min="1" max="100" value="@light.Brightness"
-                               @onchange="args => SetBrightness(light.Id, args.Value)" />
-                    </div>
-                    <div class="palette" aria-label="@light.Name color">
-                        @foreach (var color in Palette)
-                        {
-                            <button class="swatch @(Matches(light.Color, color.Value) ? "selected" : "")"
-                                    style="--swatch: @color.Css" title="@color.Name" aria-label="Set @light.Name to @color.Name"
-                                    @onclick="() => SetColor(light.Id, color.Value)"></button>
-                        }
-                    </div>
-                </article>
-            }
-        </div>
-    </section>
-}
+<div class="group-tabs" role="tablist" aria-label="Groups">
+    <button id="rooms-tab" role="tab" aria-controls="group-panel" aria-selected="@(SelectedGroupType == GroupType.Rooms ? "true" : "false")"
+            class="@(SelectedGroupType == GroupType.Rooms ? "selected" : "")"
+            @onclick="() => SelectedGroupType = GroupType.Rooms">Rooms</button>
+    <button id="zones-tab" role="tab" aria-controls="group-panel" aria-selected="@(SelectedGroupType == GroupType.Zones ? "true" : "false")"
+            class="@(SelectedGroupType == GroupType.Zones ? "selected" : "")"
+            @onclick="() => SelectedGroupType = GroupType.Zones">Zones</button>
+</div>
 
-<section class="room">
-    <h2>Scenes</h2>
-    <div class="actions">
-        @foreach (var scene in Snapshot.Scenes)
-        {
-            <button @onclick="() => ActivateScene(scene.Id)">@scene.Name</button>
-        }
-    </div>
-</section>
+<div id="group-panel" role="tabpanel" aria-labelledby="@(SelectedGroupType == GroupType.Rooms ? "rooms-tab" : "zones-tab")">
+    @foreach (var group in Groups)
+    {
+        <section class="room">
+            <header class="group-heading">
+                <span class="group-type">@group.Type</span>
+                <h2>@group.Group.Name</h2>
+            </header>
+            <div class="lights">
+                @foreach (var light in Snapshot.Lights.Where(light => group.Group.LightIds.Contains(light.Id)))
+                {
+                    <article class="light @(light.IsOn ? "on" : "off")"
+                             style="--light-color: @ToCssColor(light.Color); --light-brightness: @ToCssPercentage(light.Brightness)">
+                        <h3>@light.Name</h3>
+                        <p class="light-status">
+                            @ColorName(light.Color) · @Math.Round(light.Brightness)%
+                        </p>
+                        <div class="actions">
+                            <button @onclick="() => SetPower(light.Id, !light.IsOn)">Turn @(light.IsOn ? "off" : "on")</button>
+                            <input aria-label="@light.Name brightness" type="range" min="1" max="100" value="@light.Brightness"
+                                   @onchange="args => SetBrightness(light.Id, args.Value)" />
+                        </div>
+                        <div class="palette" aria-label="@light.Name color">
+                            @foreach (var color in Palette)
+                            {
+                                <button class="swatch @(Matches(light.Color, color.Value) ? "selected" : "")"
+                                        style="--swatch: @color.Css" title="@color.Name" aria-label="Set @light.Name to @color.Name"
+                                        @onclick="() => SetColor(light.Id, color.Value)"></button>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        </section>
+    }
+</div>
 
 @code {
     private SimulatorSnapshot Snapshot { get; set; } = default!;
+    private GroupType SelectedGroupType { get; set; } = GroupType.Rooms;
+    private IEnumerable<(SimulatedGroup Group, string Type)> Groups => SelectedGroupType == GroupType.Rooms
+        ? Snapshot.Rooms.Select(room => (Group: room, Type: "Room"))
+        : Snapshot.Zones.Select(zone => (Group: zone, Type: "Zone"));
     private readonly CancellationTokenSource _dispose = new();
     private static readonly ColorOption[] Palette =
     [
@@ -103,12 +107,6 @@
 
     private static string ToCssPercentage(double brightness) => $"{brightness:0.##}%";
 
-    private void ActivateScene(Guid id)
-    {
-        State.ActivateScene(id);
-        Snapshot = State.GetSnapshot();
-    }
-
     private async Task RefreshAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -126,6 +124,12 @@
     }
 
     public void Dispose() => _dispose.Cancel();
+
+    private enum GroupType
+    {
+        Rooms,
+        Zones
+    }
 
     private sealed record ColorOption(string Name, HueColor Value, string Css);
 }
