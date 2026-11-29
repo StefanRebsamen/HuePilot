@@ -4,7 +4,10 @@ using System.Text.Json;
 using HuePilot.Application.Hue;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using HuePilot.Application.Hue.Validation;
 using ModelContextProtocol.Server;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HuePilot.Mcp;
 
@@ -114,6 +117,7 @@ public static class HueMcpTools
     /// <param name="resourceId">Exact ID returned by <see cref="ListHueResources" />.</param>
     /// <param name="on"><see langword="true" /> to turn on; <see langword="false" /> to turn off.</param>
     /// <param name="hueService">The application Hue service, supplied by dependency injection.</param>
+    /// <param name="logger">The sanitized MCP operation logger, supplied by dependency injection.</param>
     /// <param name="cancellationToken">Cancels the Bridge operation if the MCP client cancels the request.</param>
     /// <returns>A confirmation or a safe explanation that the action was not applied.</returns>
     [McpServerTool(Name = "set_hue_power", Title = "Turn a Hue light or room on or off")]
@@ -122,16 +126,17 @@ public static class HueMcpTools
     public static Task<string> SetHuePower(
         [Description("Exact ID of a discovered light, room, or zone from list_hue_resources.")] string resourceId,
         [Description("True to turn on; false to turn off.")] bool on, IHueService? hueService = null,
-        CancellationToken cancellationToken = default)
+        ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         return ApplyAsync(resourceId, on ? HueOperation.TurnOn : HueOperation.TurnOff, null, null, null,
-            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, cancellationToken);
+            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, logger, cancellationToken);
     }
 
     /// <summary>Sets brightness on one currently discovered light or room.</summary>
     /// <param name="resourceId">Exact ID returned by <see cref="ListHueResources" />.</param>
     /// <param name="brightnessPercent">Whole-number brightness from 1 through 100.</param>
     /// <param name="hueService">The application Hue service, supplied by dependency injection.</param>
+    /// <param name="logger">The sanitized MCP operation logger, supplied by dependency injection.</param>
     /// <param name="cancellationToken">Cancels the Bridge operation if the MCP client cancels the request.</param>
     /// <returns>A confirmation or a safe explanation that the action was not applied.</returns>
     [McpServerTool(Name = "set_hue_brightness", Title = "Set Hue brightness")]
@@ -140,16 +145,17 @@ public static class HueMcpTools
     public static Task<string> SetHueBrightness(
         [Description("Exact ID of a discovered light or room from list_hue_resources.")] string resourceId,
         [Description("Brightness percentage, from 1 to 100 inclusive.")] int brightnessPercent,
-        IHueService? hueService = null, CancellationToken cancellationToken = default)
+        IHueService? hueService = null, ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         return ApplyAsync(resourceId, HueOperation.SetBrightness, brightnessPercent, null, null,
-            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, cancellationToken);
+            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, logger, cancellationToken);
     }
 
     /// <summary>Sets a supported named color on one currently discovered light or room.</summary>
     /// <param name="resourceId">Exact ID returned by <see cref="ListHueResources" />.</param>
     /// <param name="color">An allowlisted color name accepted by the application validator.</param>
     /// <param name="hueService">The application Hue service, supplied by dependency injection.</param>
+    /// <param name="logger">The sanitized MCP operation logger, supplied by dependency injection.</param>
     /// <param name="cancellationToken">Cancels the Bridge operation if the MCP client cancels the request.</param>
     /// <returns>A confirmation or a safe explanation that the action was not applied.</returns>
     [McpServerTool(Name = "set_hue_color", Title = "Set Hue color")]
@@ -159,16 +165,18 @@ public static class HueMcpTools
         [Description("Exact ID of a discovered light or room from list_hue_resources.")] string resourceId,
         [Description(
             "Supported named color: red, orange, yellow, green, cyan, blue, purple, pink, white, warm white, or cool white.")]
-        string color, IHueService? hueService = null, CancellationToken cancellationToken = default)
+        string color, IHueService? hueService = null, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
     {
         return ApplyAsync(resourceId, HueOperation.SetColor, null, color, null,
-            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, cancellationToken);
+            [HueResourceType.Light, HueResourceType.Room, HueResourceType.Zone], hueService, logger, cancellationToken);
     }
 
     /// <summary>Activates a discovered scene on the room or zone associated with that scene.</summary>
     /// <param name="sceneId">Exact scene ID returned by <see cref="ListHueResources" />.</param>
     /// <param name="roomId">Optional room ID used to verify the scene's room association.</param>
     /// <param name="hueService">The application Hue service, supplied by dependency injection.</param>
+    /// <param name="logger">The sanitized MCP operation logger, supplied by dependency injection.</param>
     /// <param name="cancellationToken">Cancels the Bridge operation if the MCP client cancels the request.</param>
     /// <returns>A confirmation or a safe explanation that the action was not applied.</returns>
     [McpServerTool(Name = "activate_hue_scene", Title = "Activate an existing Hue scene")]
@@ -178,16 +186,19 @@ public static class HueMcpTools
         [Description("Exact ID of an existing scene from list_hue_resources.")] string sceneId,
         [Description(
             "Optional exact room ID from list_hue_resources. If supplied, the scene must be associated with this room.")]
-        string? roomId = null, IHueService? hueService = null, CancellationToken cancellationToken = default)
+        string? roomId = null, IHueService? hueService = null, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
     {
         return ApplyAsync(sceneId, HueOperation.ActivateScene, null, null, roomId, [HueResourceType.Scene], hueService,
-            cancellationToken);
+            logger, cancellationToken);
     }
 
     private static async Task<string> ApplyAsync(string resourceId, HueOperation operation, int? brightnessPercent,
         string? color, string? requiredRoomId, HueResourceType[] allowedTypes, IHueService? hueService,
-        CancellationToken cancellationToken)
+        ILogger? logger, CancellationToken cancellationToken)
     {
+        var operationLogger = logger ?? NullLogger.Instance;
+        operationLogger.LogInformation("MCP Hue mutation started {Operation}", operation);
         if (hueService is null)
         {
             return "Not applied: Hue service is unavailable.";
@@ -244,12 +255,16 @@ public static class HueMcpTools
                 HueOperation.ActivateScene => new ActivateSceneIntent(target.Id, groupId),
                 _ => throw new InvalidOperationException("That Hue operation is not allowed.")
             };
-            if (!HueActionValidator.TryCreate(intent, target, out var action, out var validationError))
+            if (!new HueActionValidator().TryCreate(intent, target, out var action, out var validationError))
             {
+                operationLogger.LogWarning("MCP Hue mutation rejected {Operation} for {ResourceType} {ResourceId}",
+                    operation, target.Type, target.Id);
                 return $"Not applied: {validationError}";
             }
 
             await hueService.ExecuteAsync(action!, cancellationToken);
+            operationLogger.LogInformation("MCP Hue mutation completed {Operation} for {ResourceType} {ResourceId}",
+                operation, target.Type, target.Id);
             return $"Applied {operation} to {target.Type} ‘{target.Name}’.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -258,10 +273,12 @@ public static class HueMcpTools
         }
         catch (HttpRequestException ex)
         {
+            operationLogger.LogWarning(ex, "MCP Hue mutation Bridge request failed {Operation}", operation);
             return BridgeUnavailable(ex);
         }
         catch
         {
+            operationLogger.LogError("MCP Hue mutation failed {Operation}", operation);
             return
                 "The Hue Bridge could not complete the action. Check Bridge connectivity and the resource's capabilities.";
         }

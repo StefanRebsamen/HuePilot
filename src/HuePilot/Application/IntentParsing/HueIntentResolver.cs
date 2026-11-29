@@ -2,6 +2,8 @@ using System.Text.RegularExpressions;
 using HuePilot.Application.Hue;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using HuePilot.Application.Hue.Validation;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HuePilot.Application.IntentParsing;
 
@@ -16,11 +18,17 @@ namespace HuePilot.Application.IntentParsing;
 /// </remarks>
 /// <param name="resources">The server-side catalog discovered from the Hue Bridge for this request.</param>
 /// <param name="request">The raw user request, used only to corroborate explicitly mentioned groups and IDs.</param>
-internal sealed class HueIntentResolver(IReadOnlyList<HueResource> resources, string request)
+/// <param name="validator">The action validator shared with the application mutation boundary.</param>
+/// <param name="logger">The sanitized resolution event logger.</param>
+internal sealed class HueIntentResolver(
+    IReadOnlyList<HueResource> resources,
+    string request,
+    HueActionValidator? validator = null,
+    ILogger<HueIntentResolver>? logger = null)
 {
     // Groups are materialized once because membership validation occurs repeatedly while resolving a proposal batch.
     private readonly HueResourceGroup[] _groups = resources.OfType<HueResourceGroup>().ToArray();
-
+    private readonly ILogger<HueIntentResolver> _logger = logger ?? NullLogger<HueIntentResolver>.Instance;
 
     // Named groups in the user message are retained to prevent the provider from silently choosing one of several scopes.
     private readonly HashSet<string> _mentionedGroups = resources.OfType<HueResourceGroup>()
@@ -28,6 +36,8 @@ internal sealed class HueIntentResolver(IReadOnlyList<HueResource> resources, st
             $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(group.Name)}(?![\p{{L}}\p{{N}}])",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)).Select(group => group.Name)
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private readonly HueActionValidator _validator = validator ?? new HueActionValidator();
 
     /// <summary>Ensures a compound request covers every explicitly named room or zone.</summary>
     /// <param name="intents">The catalog-grounded intents proposed for the request.</param>
@@ -57,6 +67,14 @@ internal sealed class HueIntentResolver(IReadOnlyList<HueResource> resources, st
     /// <param name="requireLookupId">Whether a target ID must have come from a tool lookup.</param>
     /// <returns>A resolved intent or a clarification when the proposal is unsafe or ambiguous.</returns>
     internal HueIntent Resolve(HueIntentProposal proposal, bool requireLookupId)
+    {
+        var resolved = ResolveCore(proposal, requireLookupId);
+        _logger.LogInformation("Intent resolution completed with {Outcome} {IntentType}",
+            resolved is ClarificationIntent ? "Clarification" : "Resolved", resolved.GetType().Name);
+        return resolved;
+    }
+
+    private HueIntent ResolveCore(HueIntentProposal proposal, bool requireLookupId)
     {
         if (!string.IsNullOrWhiteSpace(proposal.ClarificationQuestion) || proposal.Operation is null)
         {
@@ -190,7 +208,7 @@ internal sealed class HueIntentResolver(IReadOnlyList<HueResource> resources, st
             return new ClarificationIntent("What supported Hue action would you like?");
         }
 
-        return HueActionValidator.TryCreate(intent, target, out _, out var validationError)
+        return _validator.TryCreate(intent, target, out _, out var validationError)
             ? intent
             : new ClarificationIntent(validationError);
     }

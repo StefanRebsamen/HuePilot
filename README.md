@@ -48,7 +48,7 @@ flowchart LR
     end
 ```
 
-The model proposes; HuePilot resolves discovered resources and validates every action before execution. One request may contain multiple actions, which are executed sequentially after validation. The chat can switch between structured JSON output and tool calling, and optionally displays the model exchange in expandable technical details.
+The model proposes; HuePilot resolves discovered resources and validates every action before execution. Validation runs deterministic per-action checks followed by cross-action batch checks. A multi-action request is atomic at the validation boundary: if any action or batch rule fails, HuePilot executes none of the request; otherwise actions execute sequentially. The chat can switch between structured JSON output and tool calling, and optionally displays the model exchange in expandable technical details.
 
 Resource records use the application-owned `HueResourceTypes` constants for canonical values such as `room`, `zone`, `light`, and `scene`. AI-produced intent type fields remain strings at the provider boundary because they are untrusted input; HuePilot resolves and validates them against the discovered resource catalog before acting.
 

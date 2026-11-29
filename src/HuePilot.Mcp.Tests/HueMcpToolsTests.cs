@@ -2,9 +2,8 @@ using System.Net.Sockets;
 using System.Text.Json;
 using HuePilot.Application.Hue;
 using HuePilot.Application.Hue.Models;
-using HuePilot.Mcp;
 
-namespace HuePilot.Tests;
+namespace HuePilot.Mcp.Tests;
 
 public sealed class HueMcpToolsTests
 {

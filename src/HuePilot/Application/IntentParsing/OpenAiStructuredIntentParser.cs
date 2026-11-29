@@ -2,6 +2,7 @@ using System.Text.Json;
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenAI.Chat;
 
 namespace HuePilot.Application.IntentParsing;
@@ -12,8 +13,12 @@ namespace HuePilot.Application.IntentParsing;
 /// parser resolves names against the catalog and the application validates IDs and operations.
 /// </summary>
 /// <param name="configuration">Configuration containing the OpenAI key and optional model name.</param>
-public sealed class OpenAiStructuredIntentParser(IConfiguration configuration)
-    : OpenAiIntentParserBase(configuration), IAiCallDiagnostics
+/// <param name="logger">The sanitized parser lifecycle logger.</param>
+/// <param name="loggerFactory">Factory used to create the resolver logger.</param>
+public sealed class OpenAiStructuredIntentParser(
+    IConfiguration configuration,
+    ILogger<OpenAiStructuredIntentParser>? logger = null,
+    ILoggerFactory? loggerFactory = null) : OpenAiIntentParserBase(configuration), IAiCallDiagnostics
 {
     private const string SystemPrompt = """
                                         Convert the latest user request into one or more safe Philips Hue intents. Use only resources listed in the supplied catalog.
@@ -29,6 +34,12 @@ public sealed class OpenAiStructuredIntentParser(IConfiguration configuration)
                                         Never invent resource names, IDs, or associations.
                                         """;
 
+    private readonly ILogger<OpenAiStructuredIntentParser> _logger =
+        logger ?? NullLogger<OpenAiStructuredIntentParser>.Instance;
+
+    private readonly ILogger<HueIntentResolver> _resolverLogger =
+        (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<HueIntentResolver>();
+
     /// <inheritdoc />
     public int LastModelCallCount { get; private set; }
 
@@ -42,16 +53,36 @@ public sealed class OpenAiStructuredIntentParser(IConfiguration configuration)
     public override async Task<IReadOnlyList<HueIntent>> ParseAsync(string request, IReadOnlyList<ChatTurn> history,
         IReadOnlyList<HueResource> availableResources, CancellationToken cancellationToken = default)
     {
-        ResetDiagnostics();
-        var client = CreateClient();
-        var messages = CreateMessages(request, history, availableResources);
-        var completion = await client.CompleteChatAsync(messages, CreateOptions(), cancellationToken);
-        LastModelCallCount = 1;
+        _logger.LogInformation(
+            "Structured intent parser started with {ResourceCount} resources and {HistoryCount} history turns",
+            availableResources.Count, history.Count);
+        try
+        {
+            ResetDiagnostics();
+            var client = CreateClient();
+            var messages = CreateMessages(request, history, availableResources);
+            var completion = await client.CompleteChatAsync(messages, CreateOptions(), cancellationToken);
+            LastModelCallCount = 1;
 
-        var json = completion.Value.Content.FirstOrDefault()?.Text ??
-                   throw new InvalidOperationException("The AI provider returned no intent.");
-        LastConversationLog = $"User request:\n{request}\n\nModel response:\n{json}";
-        return ParseIntents(json, request, availableResources);
+            var json = completion.Value.Content.FirstOrDefault()?.Text ??
+                       throw new InvalidOperationException("The AI provider returned no intent.");
+            LastConversationLog = $"User request:\n{request}\n\nModel response:\n{json}";
+            var intents = ParseIntents(json, request, availableResources, _resolverLogger);
+            _logger.LogInformation(
+                "Hue structured intent parser completed with {IntentCount} intents after {ModelCallCount} model calls",
+                intents.Count, LastModelCallCount);
+            return intents;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Hue structured intent parser cancelled");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Hue structured intent parser failed");
+            throw;
+        }
     }
 
     /// <summary>Resets diagnostics for a new parsing request.</summary>
@@ -88,7 +119,7 @@ public sealed class OpenAiStructuredIntentParser(IConfiguration configuration)
 
     /// <summary>Deserializes the model response into one or more Hue intents.</summary>
     internal static IReadOnlyList<HueIntent> ParseIntents(string json, string request,
-        IReadOnlyList<HueResource> resources)
+        IReadOnlyList<HueResource> resources, ILogger<HueIntentResolver>? resolverLogger = null)
     {
         try
         {
@@ -100,7 +131,7 @@ public sealed class OpenAiStructuredIntentParser(IConfiguration configuration)
                     : [document.RootElement.Deserialize<HueIntentProposal>(HueIntentProposal.JsonOptions)];
                 if (proposals is { Length: > 0 } && proposals.All(proposal => proposal is not null))
                 {
-                    var resolver = new HueIntentResolver(resources, request);
+                    var resolver = new HueIntentResolver(resources, request, logger: resolverLogger);
                     var resolved = proposals.Select(proposal => resolver.Resolve(proposal!, false)).ToArray();
                     return resolver.CheckCompleteGroupSelection(resolved);
                 }

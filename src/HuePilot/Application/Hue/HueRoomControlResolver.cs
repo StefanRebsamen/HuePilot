@@ -11,7 +11,8 @@ public static class HueRoomControlResolver
     /// <param name="groupId">The room or zone resource ID.</param>
     /// <param name="groupType">The owner resource type, either room or zone.</param>
     /// <param name="groupedLights">Grouped-light resources returned by the Bridge.</param>
-    public static Guid? FindGroupedLightId(Guid groupId, HueResourceType groupType, IEnumerable<ApiGroupedLight> groupedLights)
+    public static Guid? FindGroupedLightId(Guid groupId, HueResourceType groupType,
+        IEnumerable<ApiGroupedLight> groupedLights)
     {
         var matches = groupedLights
             .Where(groupedLight => groupedLight.Owner is { } owner && owner.Rid == groupId &&

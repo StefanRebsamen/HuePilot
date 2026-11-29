@@ -1,6 +1,7 @@
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HuePilot.Application.IntentParsing;
 
@@ -11,14 +12,19 @@ namespace HuePilot.Application.IntentParsing;
 public sealed class DynamicIntentParser : IIntentParser, IAiCallDiagnostics
 {
     private readonly IConfiguration _configuration;
+    private readonly ILogger<DynamicIntentParser> _logger;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly AiApproachState _state;
     private IIntentParser? _active;
 
     /// <summary>Creates the dynamic parser.</summary>
-    public DynamicIntentParser(AiApproachState state, IConfiguration configuration)
+    public DynamicIntentParser(AiApproachState state, IConfiguration configuration,
+        ILogger<DynamicIntentParser>? logger = null, ILoggerFactory? loggerFactory = null)
     {
         _state = state;
         _configuration = configuration;
+        _logger = logger ?? NullLogger<DynamicIntentParser>.Instance;
+        _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
     }
 
     /// <inheritdoc />
@@ -36,10 +42,13 @@ public sealed class DynamicIntentParser : IIntentParser, IAiCallDiagnostics
     {
         // The selected approach controls how the model is constrained; both implementations still return
         // untrusted intents that the application layer must validate before executing Hue operations.
+        _logger.LogInformation("Intent parser selected {Approach}", _state.Current);
         _active = _state.Current switch
         {
-            AiApproach.Tools => new OpenAiToolCallingIntentParser(_configuration),
-            AiApproach.Structured => new OpenAiStructuredIntentParser(_configuration),
+            AiApproach.Tools => new OpenAiToolCallingIntentParser(_configuration,
+                _loggerFactory.CreateLogger<OpenAiToolCallingIntentParser>(), _loggerFactory),
+            AiApproach.Structured => new OpenAiStructuredIntentParser(_configuration,
+                _loggerFactory.CreateLogger<OpenAiStructuredIntentParser>(), _loggerFactory),
             _ => throw new NotSupportedException()
         };
 

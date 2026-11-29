@@ -195,7 +195,7 @@ public sealed class HueConversationServiceTests
         Assert.Equal(2, proposedActions.Count);
         Assert.Equal([desk.Id, ceiling.Id], proposedActions.Select(action => action.Target.Id));
     }
-
+    
     [Fact]
     public async Task PlanAsync_MultipleGroupedLightsAreRequested_ReturnsActionForEachNamedLight()
     {

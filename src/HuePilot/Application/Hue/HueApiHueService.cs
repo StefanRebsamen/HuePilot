@@ -2,16 +2,20 @@ using HueApi;
 using HueApi.Models;
 using HueApi.Models.Requests;
 using HuePilot.Application.Hue.Models;
+using Microsoft.Extensions.Logging.Abstractions;
 using AppHueResource = HuePilot.Application.Hue.Models.HueResource;
 
 namespace HuePilot.Application.Hue;
 
 /// <summary>Production Hue service adapter backed by the local Hue Bridge v2 API.</summary>
 /// <param name="configuration">Configuration containing Bridge address and application key secrets.</param>
-public sealed class HueApiHueService(IConfiguration configuration) : IHueService
+/// <param name="logger">The sanitized Bridge lifecycle logger.</param>
+public sealed class HueApiHueService(IConfiguration configuration, ILogger<HueApiHueService>? logger = null)
+    : IHueService
 {
     private readonly string _applicationKey = configuration["Bridge:ApplicationKey"] ?? "";
     private readonly string _bridgeIp = configuration["Bridge:IpAddress"] ?? "";
+    private readonly ILogger<HueApiHueService> _logger = logger ?? NullLogger<HueApiHueService>.Instance;
 
     /// <summary>Indicates whether both required Bridge settings are present.</summary>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_bridgeIp) && !string.IsNullOrWhiteSpace(_applicationKey);
@@ -19,6 +23,7 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
     /// <inheritdoc />
     public async Task<IReadOnlyList<AppHueResource>> GetResourcesAsync(CancellationToken cancellationToken = default)
     {
+        _logger.LogInformation("Bridge resource discovery started");
         var api = CreateApi();
         var lights = await api.Light.GetAllAsync();
         var rooms = await api.Room.GetAllAsync();
@@ -27,7 +32,9 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
         // Room/zone membership points through devices, so the mapper also needs device service links.
         var devices = await api.Device.GetAllAsync();
 
-        return HueResourceMapper.Map(lights.Data, rooms.Data, zones.Data, scenes.Data, devices.Data);
+        var resources = HueResourceMapper.Map(lights.Data, rooms.Data, zones.Data, scenes.Data, devices.Data);
+        _logger.LogInformation("Bridge resource discovery completed with {ResourceCount} resources", resources.Count);
+        return resources;
     }
 
     /// <inheritdoc />
@@ -64,6 +71,8 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
     /// <inheritdoc />
     public async Task ExecuteAsync(HueAction action, CancellationToken cancellationToken = default)
     {
+        _logger.LogInformation("Bridge action started {Operation} for {ResourceType} {ResourceId}", action.Operation,
+            action.Target.Type, action.Target.Id);
         var api = CreateApi();
         var resources = await GetResourcesAsync(cancellationToken);
         var current = resources.SingleOrDefault(x => x.Id == action.Target.Id && x.Type == action.Target.Type);
@@ -82,6 +91,8 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
 
                 await api.Scene.UpdateAsync(current.Id,
                     new UpdateScene { Recall = new Recall { Action = SceneRecallAction.active } });
+                _logger.LogInformation("Bridge action completed {Operation} for {ResourceType} {ResourceId}",
+                    action.Operation, current.Type, current.Id);
                 break;
             case HueOperation.TurnOn:
             case HueOperation.TurnOff:
@@ -90,6 +101,8 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
                 if (current.Type == HueResourceType.Light)
                 {
                     await api.Light.UpdateAsync(current.Id, BuildLightUpdate(action));
+                    _logger.LogInformation("Bridge action completed {Operation} for {ResourceType} {ResourceId}",
+                        action.Operation, current.Type, current.Id);
                     break;
                 }
 
@@ -104,6 +117,8 @@ public sealed class HueApiHueService(IConfiguration configuration) : IHueService
                     }
 
                     await api.GroupedLight.UpdateAsync(groupedLightId.Value, BuildGroupedUpdate(action));
+                    _logger.LogInformation("Bridge action completed {Operation} for {ResourceType} {ResourceId}",
+                        action.Operation, current.Type, current.Id);
                     break;
                 }
 

@@ -1,12 +1,11 @@
 using System.Text;
-using HuePilot.Mcp;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace HuePilot.Tests;
+namespace HuePilot.Mcp.Tests;
 
 public sealed class McpLoggingMiddlewareTests
 {

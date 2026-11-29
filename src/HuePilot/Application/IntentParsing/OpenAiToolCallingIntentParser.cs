@@ -4,6 +4,7 @@ using System.Text.Json;
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenAI.Chat;
 
 namespace HuePilot.Application.IntentParsing;
@@ -19,8 +20,12 @@ namespace HuePilot.Application.IntentParsing;
 /// application intent model. Turn and lookup limits bound provider use and catalog output.
 /// </remarks>
 /// <param name="configuration">Configuration containing the OpenAI key and optional model name.</param>
-public sealed class OpenAiToolCallingIntentParser(IConfiguration configuration)
-    : OpenAiIntentParserBase(configuration), IAiCallDiagnostics
+/// <param name="logger">The sanitized parser lifecycle logger.</param>
+/// <param name="loggerFactory">Factory used to create the resolver logger.</param>
+public sealed class OpenAiToolCallingIntentParser(
+    IConfiguration configuration,
+    ILogger<OpenAiToolCallingIntentParser>? logger = null,
+    ILoggerFactory? loggerFactory = null) : OpenAiIntentParserBase(configuration), IAiCallDiagnostics
 {
     // Hard limits keep an untrusted model response from consuming unbounded provider calls or catalog output.
     private const int MaxModelTurns = 8;
@@ -56,7 +61,13 @@ public sealed class OpenAiToolCallingIntentParser(IConfiguration configuration)
     // Diagnostics are reset for every ParseAsync call and are never used as conversation memory.
     private readonly StringBuilder _conversationLog = new();
 
+    private readonly ILogger<OpenAiToolCallingIntentParser> _logger =
+        logger ?? NullLogger<OpenAiToolCallingIntentParser>.Instance;
+
     private readonly List<HueIntent> _proposedIntents = [];
+
+    private readonly ILogger<HueIntentResolver> _resolverLogger =
+        (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<HueIntentResolver>();
 
     /// <inheritdoc />
     public int LastModelCallCount { get; private set; }
@@ -71,11 +82,31 @@ public sealed class OpenAiToolCallingIntentParser(IConfiguration configuration)
     public override async Task<IReadOnlyList<HueIntent>> ParseAsync(string request, IReadOnlyList<ChatTurn> history,
         IReadOnlyList<HueResource> availableResources, CancellationToken cancellationToken = default)
     {
-        ResetState(request);
-        var resolver = new HueIntentResolver(availableResources, request);
-        var intents = await RunPlanningLoopAsync(CreateClient(), CreateMessages(request, history), CreateOptions(),
-            resolver, availableResources, cancellationToken);
-        return resolver.CheckCompleteGroupSelection(intents);
+        _logger.LogInformation(
+            "Tool-calling intent parser started with {ResourceCount} resources and {HistoryCount} history turns",
+            availableResources.Count, history.Count);
+        try
+        {
+            ResetState(request);
+            var resolver = new HueIntentResolver(availableResources, request, logger: _resolverLogger);
+            var intents = await RunPlanningLoopAsync(CreateClient(), CreateMessages(request, history), CreateOptions(),
+                resolver, availableResources, cancellationToken);
+            var resolved = resolver.CheckCompleteGroupSelection(intents);
+            _logger.LogInformation(
+                "Tool-calling intent parser completed with {IntentCount} intents after {ModelCallCount} model calls and {ToolCallCount} tool calls",
+                resolved.Count, LastModelCallCount, LastToolCallCount);
+            return resolved;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Tool-calling intent parser cancelled");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Tool-calling intent parser failed");
+            throw;
+        }
     }
 
     /// <summary>Resets planning state for a new request.</summary>
@@ -202,7 +233,7 @@ public sealed class OpenAiToolCallingIntentParser(IConfiguration configuration)
     /// <summary>
     /// Resolves a model lookup against the discovered Hue catalog and serializes only catalog-backed results.
     /// </summary>
-    public static string LookupResources(string json, IReadOnlyList<HueResource> resources)
+    internal static string LookupResources(string json, IReadOnlyList<HueResource> resources)
     {
         try
         {
@@ -257,6 +288,7 @@ public sealed class OpenAiToolCallingIntentParser(IConfiguration configuration)
                     groups = match.Groups.Select(group =>
                         new { id = group.Id, name = group.Name, type = group.Type })
                 }).ToArray();
+
             return JsonSerializer.Serialize(new
             {
                 resources = matches, matchedGroups, truncated = matches.Length == MaxLookupResults

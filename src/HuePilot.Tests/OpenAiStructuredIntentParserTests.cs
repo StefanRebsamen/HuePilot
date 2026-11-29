@@ -1,11 +1,30 @@
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using HuePilot.Application.IntentParsing;
+using Microsoft.Extensions.Logging;
 
 namespace HuePilot.Tests;
 
 public sealed class OpenAiStructuredIntentParserTests
 {
+    [Fact]
+    public void ParseIntents_UnresolvableProposal_LogsSanitizedClarificationOutcome()
+    {
+        var resource = new HueResource(Guid.NewGuid(), "Private bedroom light", HueResourceType.Light);
+        var logger = new ListLogger<HueIntentResolver>();
+
+        var intents = OpenAiStructuredIntentParser.ParseIntents(
+            """{"operation":"TurnOn","targetName":"Missing","targetType":"light"}""",
+            "Turn on the private bedroom light", [resource], logger);
+
+        Assert.IsType<ClarificationIntent>(Assert.Single(intents));
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("Clarification", entry.Message);
+        Assert.DoesNotContain(resource.Name, entry.Message);
+        Assert.DoesNotContain("private bedroom", entry.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void ScopedBrightnessProposal_ResolvesTheNamedLightAndRoomToTheirIds()
     {

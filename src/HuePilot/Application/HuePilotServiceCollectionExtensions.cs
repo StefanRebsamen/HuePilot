@@ -1,5 +1,7 @@
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue;
+using HuePilot.Application.Hue.Validation;
+using HuePilot.Application.Hue.Validation.Criteria;
 using HuePilot.Application.IntentParsing;
 
 namespace HuePilot.Application;
@@ -26,6 +28,17 @@ public static class HuePilotServiceCollectionExtensions
         }
 
         services.AddScoped<HueBridgeSetupService>();
+
+        // add all the criteria
+        services.AddScoped<IHueActionCriterion, TargetMatchesIntentCriterion>();
+        services.AddScoped<IHueActionCriterion, BrightnessRangeCriterion>();
+        services.AddScoped<IHueActionCriterion, ColorCriterion>();
+        services.AddScoped<IHueActionCriterion, SupportedResourceTypeCriterion>();
+        services.AddScoped<IHueActionCriterion, SceneOperationCriterion>();
+        services.AddScoped<IHueActionBatchCriterion, ConflictingTargetOperationBatchCriterion>();
+
+        services.AddScoped<HueActionValidator>();
+
         services.AddScoped<HueConversationService>();
 
         return services;

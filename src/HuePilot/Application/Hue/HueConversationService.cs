@@ -2,7 +2,9 @@ using System.Text.RegularExpressions;
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
+using HuePilot.Application.Hue.Validation;
 using HuePilot.Application.IntentParsing;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HuePilot.Application.Hue;
 
@@ -10,8 +12,15 @@ namespace HuePilot.Application.Hue;
 /// Coordinates intent parsing, resource resolution, action validation, and the separate execution step. Planning
 /// never changes Hue state; the UI can display the interpretation before calling <see cref="ExecuteAsync" />.
 /// </summary>
-public sealed class HueConversationService(IIntentParser parser, IHueService hueService)
+public sealed class HueConversationService(
+    IIntentParser parser,
+    IHueService hueService,
+    HueActionValidator? validator = null,
+    ILogger<HueConversationService>? logger = null)
 {
+    private readonly ILogger<HueConversationService> _logger = logger ?? NullLogger<HueConversationService>.Instance;
+    private readonly HueActionValidator _validator = validator ?? new HueActionValidator();
+
     /// <summary>Builds a safe action proposal or a clarification response for a chat message.</summary>
     /// <param name="request">The latest user request.</param>
     /// <param name="history">Previous turns in the current conversation.</param>
@@ -20,6 +29,7 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
     public async Task<ConversationPlan> PlanAsync(string request, IReadOnlyList<ChatTurn> history,
         CancellationToken cancellationToken = default)
     {
+        _logger.LogInformation("============== \nConversation planning started for request \"{Request}\"", request);
         if (string.IsNullOrWhiteSpace(request))
         {
             return new ConversationPlan("Please enter a request.", true);
@@ -27,6 +37,8 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
 
         var resources = await hueService.GetResourcesAsync(cancellationToken);
         var intents = await parser.ParseAsync(request, history, resources, cancellationToken);
+        _logger.LogInformation("Conversation parser returned {ResourceCount} resources and intent(s) {Intents}",
+            resources.Count, intents);
         if (intents.Count == 0)
         {
             return new ConversationPlan("I couldn't determine the requested action. Could you rephrase it?", true);
@@ -43,6 +55,7 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
 
         var groups = resources.OfType<HueResourceGroup>().ToArray();
         var actions = new List<HueAction>();
+        var actionIntents = new List<TargetedHueIntent>();
         var messages = new List<string>();
         foreach (var proposedIntent in intents)
         {
@@ -55,6 +68,7 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
             if (resolved.ProposedActions is not null)
             {
                 actions.AddRange(resolved.ProposedActions);
+                actionIntents.Add((TargetedHueIntent)proposedIntent);
             }
             else
             {
@@ -64,6 +78,12 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
 
         if (actions.Count > 0)
         {
+            if (!_validator.TryCreate(actionIntents, resources, out var batchActions, out var validationError))
+            {
+                return new ConversationPlan(validationError, true);
+            }
+
+            actions = [.. batchActions!];
             return new ConversationPlan(string.Join(" ", messages.Append(DescribeActions(actions, groups))),
                 ProposedActions: actions);
         }
@@ -154,7 +174,7 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
             return new ConversationPlan($"{status.ResourceName} is {(status.IsOn ? "on" : "off")}{brightness}{color}.");
         }
 
-        if (!HueActionValidator.TryCreate(targeted, target, out var action, out var validationError))
+        if (!_validator.TryCreate(targeted, target, out var action, out var validationError))
         {
             return new ConversationPlan(validationError, true);
         }
@@ -186,7 +206,11 @@ public sealed class HueConversationService(IIntentParser parser, IHueService hue
     /// <param name="cancellationToken">Cancels the Bridge request.</param>
     public async Task ExecuteAsync(HueAction action, CancellationToken cancellationToken = default)
     {
+        _logger.LogInformation("Action execution started {Operation} for {ResourceType} {ResourceId}", action.Operation,
+            action.Target.Type, action.Target.Id);
         await hueService.ExecuteAsync(action, cancellationToken);
+        _logger.LogInformation("Action execution completed {Operation} for {ResourceType} {ResourceId}",
+            action.Operation, action.Target.Type, action.Target.Id);
     }
 
     private static string DescribeActions(IReadOnlyList<HueAction> actions, IReadOnlyList<HueResourceGroup> groups)
