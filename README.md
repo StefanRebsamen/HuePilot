@@ -8,6 +8,7 @@ HuePilot is a .NET 10 Blazor learning project for AI-assisted development and in
 src/HuePilot/               Blazor application and Hue/OpenAI integrations
 src/HuePilot.Mcp/            MCP tools for Hue resources and controls
 src/HuePilot.Tests/          Offline unit tests with fakes
+src/HuePilot.Simulator/      Local Hue Bridge API and presentation simulator
 docs/                       Requirements, architecture decisions, and guides
 src/HuePilot.sln             All .NET projects
 ```
@@ -50,6 +51,8 @@ flowchart LR
 
 The model proposes; HuePilot resolves discovered resources and validates every action before execution. Validation runs deterministic per-action checks followed by cross-action batch checks. A multi-action request is atomic at the validation boundary: if any action or batch rule fails, HuePilot executes none of the request; otherwise actions execute sequentially. The chat can switch between structured JSON output and tool calling, and optionally displays the model exchange in expandable technical details.
 
+See the [architecture guide](docs/architecture.md) for the detailed request, proposal-resolution, and validation flows.
+
 Resource records use the application-owned `HueResourceTypes` constants for canonical values such as `room`, `zone`, `light`, and `scene`. AI-produced intent type fields remain strings at the provider boundary because they are untrusted input; HuePilot resolves and validates them against the discovered resource catalog before acting.
 
 HuePilot also reports current light and room status. The MCP server exposes the same bounded Hue service to external agents, with OpenCode approval required for mutations.
@@ -73,7 +76,7 @@ dotnet user-secrets set "OpenAI:ApiKey" "<your-key>" --project src/HuePilot/HueP
 
 Without Bridge secrets, the app uses clearly labeled demo resources. Browse rooms, lights, scenes, and their room/zone associations at `/resources`.
 
-In the chat, use the **AI approach** selector to switch between structured output and tool calling. The choice is persisted in the browser and restored on reload. The initial approach when no choice has been saved is configured by `AI:Approach`; optional conversation logging can be enabled with `AI:LogConversation=true` and appears in expandable technical details.
+In the chat, use the **AI approach** selector to switch between structured output and tool calling. The choice is persisted in the browser and restored on reload. The initial approach when no choice has been saved is configured by `AI:Approach`; optional conversation logging can be enabled with `AI:LogConversation=true` and appears in expandable technical details. Use **Reset chat** at the bottom-right of the page to clear displayed messages and the AI context for the current session; it does not change the selected AI approach, Hue configuration, or light state.
 
 ## Presentation simulator
 
@@ -83,7 +86,7 @@ When a physical Bridge is unavailable, start the local Hue v2 simulator in a sec
 dotnet run --project src/HuePilot.Simulator/HuePilot.Simulator.csproj
 ```
 
-Open `https://localhost:5891` to see the simulated rooms, zone, lights, and scene. To run HuePilot against it, set `Bridge:IpAddress` to `localhost:5891` and set `Bridge:ApplicationKey` to any non-empty local value through user secrets. The simulator is in-memory and resets whenever it restarts.
+Open `https://localhost:5891` to control simulated lights through separate **Rooms** and **Zones** tabs. Scene data remains available through the simulated Hue API, but is not shown on the dashboard. To run HuePilot against it, set `Bridge:IpAddress` to `localhost:5891` and set `Bridge:ApplicationKey` to any non-empty local value through user secrets. The simulator is in-memory and resets whenever it restarts.
 
 ## MCP server for OpenCode
 
@@ -112,6 +115,7 @@ dotnet run --project src/HuePilot.Eval/HuePilot.Eval.csproj -- tools
 ## Guides
 
 - [Requirements](docs/requirements.md)
+- [Architecture](docs/architecture.md)
 - [Architecture decision](docs/decisions/0001-initial-architecture.md)
 - [AI approach comparison](docs/ai-approaches.md)
 - [AI evaluation](docs/ai-evaluation.md)

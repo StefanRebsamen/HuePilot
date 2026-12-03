@@ -28,3 +28,7 @@ HuePilot is a local-use Blazor chat application. It needs to control Hue resourc
 - New validation safeguards can be isolated as criteria and tested without a Bridge or AI provider; batch criteria must preserve the atomic rejection guarantee.
 - Session-only context avoids database setup but will not survive application restarts and requires care to avoid cross-user conversation leakage if hosting scope changes.
 - Hue Bridge onboarding, discovery, credential storage, TLS behavior, and unsupported bulb capabilities remain detailed design items before live integration.
+
+## Current request flow
+
+The architecture is implemented as an explicit trust pipeline: provider output is resolved against the current Hue catalog, then action validation applies per-action and cross-action criteria before an executable `HueAction` exists. See the [architecture guide](../architecture.md) for the component, sequence, and validation diagrams.
