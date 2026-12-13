@@ -28,12 +28,6 @@ flowchart LR
         Conversation --> HuePort["IHueService"]
     end
 
-    subgraph AgentHost["Agent host"]
-        Agent["OpenCode agent"] <--> MCP["HuePilot MCP<br/>loopback HTTP"]
-        MCP --> MCPTools["List, validate, and control tools"]
-        MCPTools --> MCPHuePort["IHueService"]
-    end
-
     subgraph HueIntegration["Hue integration code (each host has its own instance)"]
         HuePort --> Adapter{"Configured adapter"}
         MCPHuePort --> Adapter
@@ -43,10 +37,12 @@ flowchart LR
 
     Live --> Bridge["Philips Hue Bridge API v2"]
 
-    subgraph Verification["Offline verification"]
-        Unit["xUnit tests"] --> Fake["Fake Hue service"]
-        Evaluation["Optional OpenAI evaluation"] --> Fake
+    subgraph AgentHost["Agent host"]
+        Agent["OpenCode agent"] <--> MCP["HuePilot MCP<br/>loopback HTTP"]
+        MCP --> MCPTools["List, validate, and control tools"]
+        MCPTools --> MCPHuePort["IHueService"]
     end
+
 ```
 
 The model proposes; HuePilot resolves discovered resources and validates every action before execution. Validation runs deterministic per-action checks followed by cross-action batch checks. A multi-action request is atomic at the validation boundary: if any action or batch rule fails, HuePilot executes none of the request; otherwise actions execute sequentially. The chat can switch between structured JSON output and tool calling, and optionally displays the model exchange in expandable technical details.

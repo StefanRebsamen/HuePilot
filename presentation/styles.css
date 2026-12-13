@@ -1,0 +1,47 @@
+.slidev-layout.cover {
+    background: linear-gradient(
+            to bottom right,
+            white, white 49.9%,
+            orange 50.1%, orange);
+    color: white;
+}
+
+.slidev-layout:not(.cover) {
+    padding-top: 65px;
+    padding-bottom: 55px;
+}
+
+
+.slidev-layout h1 {
+    font-size: 46px;
+}
+
+.slidev-layout h2 {
+    font-size: 36px;
+}
+
+.slidev-layout p,
+.slidev-layout li {
+    font-size: 26px;
+}
+
+.text-image {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    align-items: start;
+    gap: 30px;
+}
+
+.text-image img {
+    width: 100%;
+    max-height: 350px;
+    object-fit: contain;
+}
+
+.callout {
+    border-left: 6px solid orange;
+    background: lightgray;
+    padding: 6px 18px;
+    margin: 12px 0;
+    border-radius: 6px;
+}
