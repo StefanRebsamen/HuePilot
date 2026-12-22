@@ -34,6 +34,9 @@ public sealed class DynamicIntentParser : IIntentParser, IAiCallDiagnostics
     public int LastToolCallCount => (_active as IAiCallDiagnostics)?.LastToolCallCount ?? 0;
 
     /// <inheritdoc />
+    public AiTokenUsage? LastTokenUsage => (_active as IAiCallDiagnostics)?.LastTokenUsage;
+
+    /// <inheritdoc />
     public string LastConversationLog => (_active as IAiCallDiagnostics)?.LastConversationLog ?? "";
 
     /// <summary>Parses a request with the parser selected for the current circuit.</summary>

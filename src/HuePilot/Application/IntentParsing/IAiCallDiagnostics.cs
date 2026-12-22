@@ -12,6 +12,9 @@ public interface IAiCallDiagnostics
     /// <summary>The number of tool invocations made during the last parse operation.</summary>
     int LastToolCallCount { get; }
 
+    /// <summary>Provider-reported token usage for the last parse, or null when unavailable.</summary>
+    AiTokenUsage? LastTokenUsage { get; }
+
     /// <summary>
     /// The application-to-model exchange from the last parse operation, intended for local evaluation only.
     /// It can contain user-provided text and must be handled as sensitive diagnostic data.

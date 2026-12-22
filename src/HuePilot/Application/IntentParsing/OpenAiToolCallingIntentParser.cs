@@ -66,6 +66,11 @@ public sealed class OpenAiToolCallingIntentParser(
 
     private readonly List<HueIntent> _proposedIntents = [];
 
+    private TokenUsageAccumulator _tokenUsage = new();
+
+    /// <inheritdoc />
+    public AiTokenUsage? LastTokenUsage => _tokenUsage.Value;
+
     private readonly ILogger<HueIntentResolver> _resolverLogger =
         (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<HueIntentResolver>();
 
@@ -113,6 +118,7 @@ public sealed class OpenAiToolCallingIntentParser(
     private void ResetState(string request)
     {
         LastModelCallCount = 0;
+        _tokenUsage = new();
         LastToolCallCount = 0;
         _conversationLog.Clear();
         _proposedIntents.Clear();
@@ -151,6 +157,7 @@ public sealed class OpenAiToolCallingIntentParser(
             cancellationToken.ThrowIfCancellationRequested();
             var completion = await client.CreateResponseAsync(CreateOptions(model, messages), cancellationToken);
             LastModelCallCount++;
+            _tokenUsage.Add(completion.Value.Usage);
             var message = completion.Value;
             if (message.Status != ResponseStatus.Completed)
                 throw new InvalidOperationException("The AI provider returned an incomplete response.");

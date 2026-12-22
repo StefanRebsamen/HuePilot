@@ -77,6 +77,7 @@
     private readonly List<ChatTurn> _history = [];
     private string _request = "";
     private string _conversationLog = "";
+    private AiTokenUsage? _tokenUsage;
     private bool _busy;
     private bool _approachLoaded;
 
@@ -114,6 +115,7 @@
         _history.Clear();
         _request = "";
         _conversationLog = "";
+        _tokenUsage = null;
     }
 
     private async Task SubmitAsync()
@@ -125,12 +127,14 @@
         _request = "";
         _messages.Add(new ChatMessageView("user", request));
         _conversationLog = "";
+        _tokenUsage = null;
         _busy = true;
         try
         {
             var plan = await Conversation.PlanAsync(request, _history);
             _history.Add(new ChatTurn("user", request));
             _conversationLog = AiDiagnostics.LastConversationLog;
+            _tokenUsage = AiDiagnostics.LastTokenUsage;
 
             var response = new ChatMessageView("assistant", plan.AssistantMessage, AiConversationDetails());
             _messages.Add(response);
@@ -159,7 +163,7 @@
 
     private string AiConversationDetails()
     {
-        return AiTechnicalDetails.Format(AiApproachState.Current, _conversationLog, string.Equals(Configuration["AI:LogConversation"], "true", StringComparison.OrdinalIgnoreCase));
+        return AiTechnicalDetails.Format(AiApproachState.Current, _conversationLog, string.Equals(Configuration["AI:LogConversation"], "true", StringComparison.OrdinalIgnoreCase), _tokenUsage);
     }
 
     private sealed class ChatMessageView(string role, string text, string? technicalDetails = null)

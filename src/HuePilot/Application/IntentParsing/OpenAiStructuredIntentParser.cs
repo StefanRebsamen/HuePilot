@@ -42,6 +42,11 @@ public sealed class OpenAiStructuredIntentParser(
     private readonly ILogger<HueIntentResolver> _resolverLogger =
         (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<HueIntentResolver>();
 
+    private TokenUsageAccumulator _tokenUsage = new();
+
+    /// <inheritdoc />
+    public AiTokenUsage? LastTokenUsage => _tokenUsage.Value;
+
     /// <inheritdoc />
     public int LastModelCallCount { get; private set; }
 
@@ -65,6 +70,7 @@ public sealed class OpenAiStructuredIntentParser(
             var messages = CreateMessages(request, history, availableResources);
             var completion = await client.CreateResponseAsync(CreateOptions(Model, messages), cancellationToken);
             LastModelCallCount = 1;
+            _tokenUsage.Add(completion.Value.Usage);
             if (completion.Value.Status != ResponseStatus.Completed)
                 throw new InvalidOperationException("The AI provider returned an incomplete response.");
 
@@ -93,6 +99,7 @@ public sealed class OpenAiStructuredIntentParser(
     private void ResetDiagnostics()
     {
         LastModelCallCount = 0;
+        _tokenUsage = new();
         LastConversationLog = "";
     }
 
