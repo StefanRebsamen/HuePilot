@@ -49,7 +49,7 @@ flowchart TD
 
 ## Validation pipeline
 
-The application validates twice for complementary purposes. The resolver rejects provider claims that cannot be grounded in the current catalog. The final action validator rechecks every executable request and enforces batch safety immediately before execution.
+The application validates twice for complementary purposes. The resolver rejects provider claims that cannot be grounded in the discovered catalog. During planning, the action validator rechecks every executable request and enforces batch safety before the UI displays and executes the plan. Execution does not refresh the catalog or revalidate the plan.
 
 ```mermaid
 flowchart TD

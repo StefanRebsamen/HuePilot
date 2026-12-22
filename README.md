@@ -49,9 +49,9 @@ The model proposes; HuePilot resolves discovered resources and validates every a
 
 See the [architecture guide](docs/architecture.md) for the detailed request, proposal-resolution, and validation flows.
 
-Resource records use the application-owned `HueResourceTypes` constants for canonical values such as `room`, `zone`, `light`, and `scene`. AI-produced intent type fields remain strings at the provider boundary because they are untrusted input; HuePilot resolves and validates them against the discovered resource catalog before acting.
+Resource records use the application-owned `HueResourceType` enum for types such as room, zone, light, and scene. AI-produced intent type fields remain strings at the provider boundary because they are untrusted input; HuePilot resolves and validates them against the discovered resource catalog before acting.
 
-HuePilot also reports current light and room status. The MCP server exposes the same bounded Hue service to external agents, with OpenCode approval required for mutations.
+HuePilot also reports current light, room, and zone status. The MCP server exposes bounded Hue tools to external agents; the project OpenCode configuration requests approval for mutations.
 
 ## Packages
 
@@ -101,12 +101,7 @@ dotnet build src/HuePilot.sln
 dotnet test src/HuePilot.sln
 ```
 
-The regular test suite uses fakes and does not require a Bridge or live AI service. For optional live-model evaluation (OpenAI usage may incur charges):
-
-```sh
-dotnet run --project src/HuePilot.Eval/HuePilot.Eval.csproj -- structured
-dotnet run --project src/HuePilot.Eval/HuePilot.Eval.csproj -- tools
-```
+The regular test suite uses fakes and does not require a Bridge or live AI service. See the AI evaluation guide for suggested comparison cases; there is currently no live evaluation runner in the solution.
 
 ## Guides
 
