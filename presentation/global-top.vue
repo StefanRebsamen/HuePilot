@@ -7,7 +7,5 @@
            text-sm text-gray-500"
   >
     <span>HuePilot</span>
-
-    <img src="./images/logo.svg" class="h-6" />
   </header>
 </template>

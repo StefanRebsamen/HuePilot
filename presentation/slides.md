@@ -30,16 +30,19 @@ Stefan Rebsamen, Noser Engineering Bern
 
 # Agenda
 
-- Einführung Philips Hue und HuePilot
-- Erster Ansatz: Strukturierte Ausgaben: Katalog rein, Absicht raus
-- Zweiter Ansatz: Tool-Calling: entdecken, dann vorschlagen
-- Allgemeine Integration mittels MCP
+- Hue, Simulator und HuePilot
+- Gemeinsame Aufgabe und Sicherheitsgrenze
+- KI-Integration
+    - Strukturierte Ausgabe
+    - Tool-Calling
+- MCP-Server
+- Vergleich, Demo und Fragen · 8 Min.
 
 ---
 layout: section
 ---
 
-# Philips Hue und HuePilot
+# Hue, Simulator und HuePilot
 
 ---
 ---
@@ -51,9 +54,9 @@ layout: section
 
 Smart-Home System auf Basis von ZigBee Mesh
 
-Bridge Fungiert als Zentrale eines Hue Setups
+Bridge fungiert als Zentrale eines Hue Setups
 
-- kommuniziert mittels ZigBee Mesh drahtlos mit den Lichtern
+- kommuniziert drahtlos mit den Lichtern
 - stellt Cloud-Integration bereit
 - läss sich mit diversen Apps verbinden
 - bietet ein REST API als Interface
@@ -71,11 +74,11 @@ Bridge Fungiert als Zentrale eines Hue Setups
 <div class="text-image">
 <div>
 
-Für Demonstrationszwecke
+*für Demonstrationszwecke*
 
-- Simuliert eine Bridge
+- simuliert eine Bridge
 - Anzeige und Steuerung von Lichtern über eine Website
-- Bietet dasselbe REST API (zumindest was wir benötigen)
+- bietet dasselbe REST API <br>(zumindest was wir benötigen)
 
 </div>
 
@@ -92,10 +95,8 @@ Für Demonstrationszwecke
 <div class="text-image">
 <div>
 
-- Blazor-Applikation, um zuhause via Text-Eingaben die Lichter anzusteuern
-- privates 'Bastelprojekt' und Spielwiese
-- *nicht für produktiven Einsatz gedacht*
-- grössenteils duch KI generiert
+- Blazor-Applikation, um zu Hause via Text-Eingaben die Lichter anzusteuern
+- privates 'Bastelprojekt' und Spielwiese, *nicht für produktiven Einsatz gedacht*
 - verwendet OpenAI gpt-4.1-mini als LLM
 
 </div>
@@ -105,80 +106,47 @@ Für Demonstrationszwecke
 </div>
 
 ---
-
-# Grundsatz für KI Integration
-
-<div class="callout">
-
-Das Modell schlägt eine Absicht vor. Vertrauenswürdiger Anwendungs-Code autorisiert die Ausführung.
-
-</div>
-
-```mermaid
-flowchart TD
-    Anfrage[Benutzeranfrage] --> Parser[KI-Parser]
-    Parser --> Intent[nicht vertrauenswürdiges HueIntent]
-    Intent --> Resolve[Ressourcen entdecken + auflösen]
-    Resolve --> Validate[HueActionValidator<br/>Typ / Wert / Operation]
-    Validate --> Action[ausführbare HueAction]
-    Action --> Service[IHueService]
-    Service --> Bridge[Bridge]
-```
-
-<!-- Notes (1:00): Das ist die einzige Architekturdiagramm, die wir brauchen. Betonen Sie, dass sowohl KI-Ansätze als auch der MCP-Server an derselben vertrauenswürdigen Grenze zusammenlaufen. -->
-
----
-
-# Was hier „sicher“ bedeutet
-
-| Modell-Ausgabe kann…                                                            | HuePilot muss…                                                             |
-|---------------------------------------------------------------------------------|----------------------------------------------------------------------------|
-| syntaktisch gültig, aber semantisch falsch sein                                 | das Ziel anhand der aktuellen Ermittlung auflösen                          |
-| einen erfundenen Namen oder eine ID enthalten                                   | ablehnen; nicht raten oder ersetzen                                        |
-| mehrdeutig sein                                                                 | eine Rückfrage stellen                                                     |
-| eine nicht unterstützte Operation oder einen nicht unterstützten Wert enthalten | eine Operation, einen Typ, einen Bereich und eine Farb-Whitelist erzwingen |
-| eine Mehrfachaktion enthalten                                                   | jede vorgeschlagene Aktion unabhängig validieren                           |
-
-**Ein JSON-Schema ist ein Vertrag über die Form – keine Autorisierung zur Steuerung von Geräten.**
-
----
-
-# Eine Domänengrenze, drei Aufrufer
-
-```mermaid
-flowchart TD
-    UI[Blazor-Chat-UI] --> Parser[Strukturierter Parser / Tool-Parser]
-    Client[MCP-Client] --> Tools[HueMcpTools]
-    Parser --> Boundary[Ressourcen-Ermittlung + HueActionValidator]
-    Tools --> Boundary
-    Boundary --> Service[IHueService]
-    Service --> Bridge[Hue Bridge]
-```
-
-- `IIntentParser` hält die UI unabhängig von der gewählten KI-Methode.
-- `IHueService` hält den Bridge-Zugriff hinter einer anwendungs-eigenen Vereinbarung.
-- Die Sicherheitslage ist gemeinsam; **die Modell-/Provider-Oberfläche ist austauschbar**.
-
----
 layout: section
 ---
 
-# Ansatz 1
+# KI-Integration
 
-## Strukturierte Ausgaben: Katalog rein, Absicht raus
+## Strukturierte Ausgabe
+
+## Tool Calling
 
 ---
 
-# Vertrag für strukturierte Ausgaben
+# Grundsatz
+
+<div class="callout">
+
+Das Modell schlägt eine Absicht vor. **Vertrauenswürdiger Anwendungs-Code** autorisiert die Ausführung.
+
+</div>
+
+1. Benutzeranfrage
+2. KI-Parser → nicht vertrauenswürdiges HueIntent
+3. Resolver: Ressourcen entdecken + auflösen
+4. Validierung → ausführbare HueAction
+5. IHueService
+6. Bridge (bzw. Simulator)
+
+<!-- 2 Min.: Die Anwendung ermittelt den Katalog vor der Modellanfrage. Das Modell liefert einen Vorschlag; Resolver und Validator prüfen ihn. Die UI zeigt den Plan und führt ihn ohne zusätzliche Bestätigung aus. -->
+
+
+---
+
+# Strukturierte Ausgabe: Ablauf
 
 Der Parser sendet:
 
-1. Eine System-Message, die unterstützte Operationen und das Rückfrageverhalten definiert.
-2. Kürzlichen Chat-Kontext (bis zu 12 Runden).
+1. Einen System-Prompt, welcher unterstützte Operationen und das Rückfrageverhalten definiert.
+2. Kürzlichen Chat-Kontext (bis zu 12 Nachrichten).
 3. Einen serialisierten Katalog der aktuell ermittelten Ressourcen und Gruppenbeziehungen.
 4. Die jüngste Benutzeranfrage.
 
-Das gewünschte Modell-Kontingent ist ein JSON-Objekt mit einem Array `intents`.
+Die erwartete Modellantwort ist ein JSON-Objekt:
 
 ```json
 {
@@ -195,23 +163,44 @@ Das gewünschte Modell-Kontingent ist ein JSON-Objekt mit einem Array `intents`.
 
 ---
 
-# Was strukturierte Ausgaben uns bringen
+# Strukturierte Ausgabe: Chat-Nachrichten
 
-```mermaid
-flowchart TD
-    Catalog[entdeckter Katalog + Anfrage] --> Model[eine Modellbeantwortung]
-    Model -->|JSON-Modus| Intent[deserialisiere HueIntents]
-    Intent --> Validate[in der Anwendung auflösen + validieren]
+```text
+system     Rolle, erlaubte Operationen, Ausgabeformat, Rückfragen
+user       Vorherige Anfrage                         ┐
+assistant  Vorherige Antwort                         ├ bis zu 12
+...                                                  ┘ Nachrichten
+user       Available Hue resources: [Katalog als JSON]
+           Latest request: Schalte die Schreibtischlampe ein
 ```
 
-- **Ein Roundtrip** im normalen Pfad.
-- Ein stabiler, prüfbarer DTO-Vertrag (`HueIntent`).
-- Einfache Telemetrie: eine Anfrage, eine Modellantwort.
-- Funktioniert gut, wenn der Ressourcen-Katalog klein genug ist, um im Kontext mitgeliefert zu werden.
+- Der Chat-Verlauf liegt im aktuellen Server-Circuit; nur die jüngsten Nachrichten werden mitgesendet.
+- Der Katalog wird pro Anfrage durch `IHueService` ermittelt und als Daten übergeben.
 
 ---
 
-# Was es uns *nicht* bringt
+# Strukturierte Ausgabe: API-Aufruf
+
+```csharp
+var messages = CreateConversationMessages(SystemPrompt, history);
+messages.Add(new UserChatMessage(
+    $"Available Hue resources: {catalog}\nLatest request: {request}"));
+
+var options = new ChatCompletionOptions {
+    ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat()
+};
+var completion = await client.CompleteChatAsync(messages, options, ct);
+```
+
+JSON-Modus verlangt ein JSON-Objekt; das `intents`-Format wird per Prompt beschrieben und anschliessend in der Anwendung
+geprüft. Er erzwingt hier kein JSON-Schema.
+
+<!-- 2 Min.: Vereinfachter Auszug aus dem Parser. Anschliessend ParseIntents und HueIntentResolver erklären. -->
+
+
+---
+
+# Strukturierte Ausgabe: Was es uns *nicht* bringt
 
 ```text
 Gültiges JSON ≠ gültige Aktion
@@ -228,48 +217,13 @@ Mögliche Probleme trotz gültigen JSON:
 
 <div class="callout">HuePilot löst Namen auf und validiert die daraus resultierende Absicht erneut; es führt deserialisiertes JSON nie direkt aus.</div>
 
----
 
-# Fehlerpolitik bei strukturierten Ausgaben
-
-| Bedingung                                        | Erwartetes Verhalten                                             |
-|--------------------------------------------------|------------------------------------------------------------------|
-| Modell kann ein Ziel nicht identifizieren        | Rückfrage stellen                                                |
-| Anfrage verwendet eine nicht unterstützte Aktion | klären; niemals improvisieren                                    |
-| doppelte Ressourcennamen                         | passende Treffer benennen und nach Raum/Gruppe fragen            |
-| ungültige Helligkeit oder Farbe                  | mit einer nutzerlesbaren Einschränkung ablehnen                  |
-| kein konfigurierter Provider-Key                 | serverseitig fehlschlagen; kein Key wird an den Browser gesendet |
-
-**Designentscheidung:** Unsicherheit für den Nutzer sichtbar machen, statt eine „best effort“-Änderung in ihrem Zuhause
-vorzunehmen.
 
 ---
 
-## Wann strukturierte Ausgaben passend sind
+# Tool-Calling
 
-- Das Aktionsvokabular ist klein und stabil.
-- Sie können einen kompakten Ressourcen-Katalog pro Anfrage senden.
-- Eine einzelne Anfrage-zu-Absicht-Transformation reicht aus.
-- Sie wollen einen schnellen, einfachen Pfad mit geringer Komplexität.
-
-<div class="callout">
-
-Wählen Sie diesen Ansatz, wenn die **Anwendung bereits den Kontext hat**, den das Modell für einen begrenzten Vorschlag
-braucht.
-
-</div>
-
----
-layout: section
----
-
-# Ansatz 2
-
-## Tool-Calling: entdecken, dann vorschlagen
-
----
-
-## Das Modell erhält nur zwei Anwendungstools
+Das Modell erhält nur zwei Anwendungstools
 
 | Tool                 | Zweck                                                              | Seiteneffekt |
 |----------------------|--------------------------------------------------------------------|--------------|
@@ -284,23 +238,48 @@ Die Tool-Schemas begrenzen:
 
 Die Anwendung – nicht das Schema – prüft vorgeschlagene Ressourcendetails gegen den gelieferten Katalog.
 
+<!-- 2 Min.: Tool-Schemas beschreiben Argumente; der Anwendungscode implementiert die Funktionen. Beide Tools sind hier nebenwirkungsfrei. -->
+
 ---
 
-## Eine begrenzte Agentenschleife
+# Tool-Calling: Modell und Anwendung im Dialog
 
-```mermaid
-flowchart TD
-    Request[Anfrage] --> Model[Modell]
-    Model -->|lookup_resources| Lookup[Server durchsucht aktuellen Katalog]
-    Lookup -->|genaue IDs + Gruppen| Model
-    Model -->|propose_hue_action| Proposal[parse + validiere Vorschlag]
-    Model -->|Klartextfrage| Question[frage zurück]
+```text
+system    Nutze die Tools; suche benannte Ziele vor einem Vorschlag.
+user      Schalte Desk ein.
+assistant tool_call: lookup_resources(query="Desk", ...)
+tool      { resources: [{ id: "…", name: "Desk", ... }] }
+assistant tool_call: propose_hue_action(operation="TurnOn", targetId="…", ...)
+tool      Proposal accepted for application validation.
+assistant Ende / Text
 ```
 
-maximale Modellrunden: 8
+Die Anwendung führt jeden Tool-Aufruf lokal aus und ergänzt die Antwort mit der zugehörigen Tool-Call-ID. Erst danach
+folgt bei Bedarf der nächste Modellaufruf.
 
-- Parallele Tool-Aufrufe sind für zusammengesetzte Anfragen zulässig.
-- Die Schleife kann keine beliebigen Funktionen aufrufen und auch nicht unendlich laufen.
+<!-- 2 Min.: Schema und Trace sind gekürzt. Das Modell ruft keine lokale Funktion direkt auf: Es fordert sie an, und die Anwendung entscheidet, wie sie reagiert. -->
+
+---
+
+# Tool-Calling: Tools registrieren und Schleife steuern
+
+```csharp
+var options = new ChatCompletionOptions { AllowParallelToolCalls = true };
+options.Tools.Add(LookupResourcesTool);
+options.Tools.Add(ProposeActionTool);
+
+for (var turn = 0; turn < 8; turn++) {
+    var response = await client.CompleteChatAsync(messages, options, ct);
+    // Tool-Calls lokal verarbeiten, ToolChatMessages hinzufügen
+    // oder bei Textantwort / Rückfrage beenden
+}
+```
+
+Die Tool-Definitionen enthalten Namen, Beschreibungen und JSON-Argument-Schemas. Der System-Prompt verlangt vorherige
+Lookups; die Anwendung löst Vorschläge gegen den Katalog auf.
+
+<!-- 2 Min.: Vereinfachter Code; maximal 25 Ressourcen und 25 Gruppen pro Lookup. Bei ungültigem Vorschlag endet die Planung mit einer Rückfrage. -->
+
 
 ---
 
@@ -320,23 +299,6 @@ sequenceDiagram
 - Gruppenfilter disambiguieren doppelte Namen.
 - Der aktuelle Parser hat außerdem einen Fallback mit eindeutigen Namen; eine reine IDs-Policy müsste diesen Fallback
   entfernen.
-
----
-
-## Zusammengesetzte Anfragen bleiben explizit
-
-> „Schalte Desk und Pinboard ein.“
-
-Die Prompt-Anweisung richtet das Modell an zu:
-
-1. Jede benannte Ressource zu suchen.
-2. `propose_hue_action` einmal pro Ziel aufzurufen – ggf. in einer parallelen Tool-Call-Antwort.
-3. Die Planung zu beenden; kein Ziel stillschweigend auszulassen.
-
-HuePilot kombiniert gültige Vorschläge und validiert danach jede daraus resultierende Aktion, bevor eine Ausführung
-erfolgt.
-
-<div class="callout">Mehrere Aktionen sind kein Grund, die Validierung pro Aktion zu schwächen.</div>
 
 ---
 
@@ -392,14 +354,22 @@ flowchart TD
     Start{Kann die Anwendung alle relevanten<br/>Informationen billig bereitstellen?}
     Start -->|ja| Structured[strukturierte Ausgaben sind<br/>der einfachere Standard]
     Start -->|nein| Tools[Tool-Calling ruft nur ab,<br/>was nötig ist]
-    Structured --> Safe[aktuelle Ressourcen auflösen + validieren<br/>+ vor dem Mutieren bestätigen]
+    Structured --> Safe[Katalogreferenzen auflösen + validieren<br/>+ Plan anzeigen und ausführen]
     Tools --> Safe
 ```
 
 Halten Sie den provider-spezifischen Parser hinter `IIntentParser`; das Ändern der Integration sollte die
 Sicherheitsgrenze nicht verschieben.
 
-# MCP-Server: separates Host, kein Umgehungspfad
+---
+layout: section
+---
+
+# MCP Server
+
+---
+
+# MCP: ein ergänzender Zugang
 
 ```mermaid
 flowchart LR
@@ -409,44 +379,50 @@ flowchart LR
     Validate --> Bridge[Hue Bridge]
 ```
 
-- Der Server registriert Tools aus seiner Assembly und stellt einen zustandslosen HTTP-Endpunkt unter `/mcp` bereit.
-- Bridge-Adresse und Anwendungsschlüssel kommen aus **User Secrets**, niemals aus MCP-Argumenten.
-- MCP hat seinen eigenen Host/Prozess, nutzt aber dieselben Domänendienste und Validierungsregeln.
-- **Deployment-Hinweis:** Dieser Host konfiguriert keine Authentifizierung oder Autorisierung; betreiben Sie ihn nur
-  hinter einer geeigneten vertrauenswürdigen Netzwerk-/Authentifizierungsgrenze.
+- MCP standardisiert den Zugriff externer Clients auf Tools; es ist keine dritte Planungsstrategie.
+- Der separate Server bietet Lese- und Mutationstools und prüft Ressourcen vor jeder Mutation erneut.
+- Im Unterschied zum Chat-Planungstool können MCP-Mutationstools Geräte direkt steuern.
+
+<!-- 1 Min.: OpenCode kann für Mutationen eine Genehmigung verlangen; der MCP-Server selbst ist keine Benutzer-Autorisierungsgrenze. -->
 
 ---
 
-## MCP-Tool-Oberfläche: eng und explizit
+# MCP: konkrete Tools und Kontrollfluss
 
-| Lesen                | Mutierend            |
-|----------------------|----------------------|
-| `list_hue_resources` | `set_hue_power`      |
-| `get_hue_status`     | `set_hue_brightness` |
-|                      | `set_hue_color`      |
-|                      | `activate_hue_scene` |
+| Lesen                | Geräte steuern                        |
+|----------------------|---------------------------------------|
+| `list_hue_resources` | `set_hue_power`                       |
+| `get_hue_status`     | `set_hue_brightness`, `set_hue_color` |
+|                      | `activate_hue_scene`                  |
 
-Muster für Mutationen:
+1. Der Client ermittelt Ressourcen und verwendet eine zurückgegebene ID.
+2. Der Server lädt den Katalog erneut und prüft Ziel, Operation und Werte.
+3. Eine gültige Aktion wird über `IHueService` ausgeführt.
 
-1. Client listet/ermittelt eine aktuelle Ressourcen-ID.
-2. Server aktualisiert die Ressourcen vor der Mutation erneut.
-3. Server prüft ID-Eindeutigkeit, erlaubten Typ, Szenen-/Gruppenbeziehung und Werte.
-4. Der gemeinsame Validator erstellt die Aktion; erst dann ruft `IHueService` Hue auf.
+<!-- 1 Min.: Der MCP-Client steuert seine Modellinteraktion selbst. Der Server verwendet den gemeinsamen Validator, aber keine Chat-Planungsschleife. -->
 
 ---
 
-## MCP-Operationen und Beobachtbarkeit
+# Demo und Vergleich
 
-- `McpLoggingMiddleware` zeichnet MCP-Anfrage-/Antwort-Payloads mit einer begrenzten Capturesize auf (standardmäßig 16
-  KiB).
-- Abbruchsignale propagieren an Bridge-Lookup- und Steuerungsaufrufe.
-- Bridge-Konnektivitätsfehler geben eine sichere, verständliche Meldung zurück – keine Stacktraces oder Credentials.
-- Der Server bietet keine beliebigen URLs, keine Dateisystemzugriffe und kein uneingeschränktes Proxy-Tool an.
+1. Im Simulator zwei gleichnamige Szenen in unterschiedlichen Räumen zeigen.
+2. Dieselbe klare Anfrage mit beiden Ansätzen stellen; technische Details vergleichen.
+3. Eine mehrdeutige Szene anfragen: Wird nach dem Raum gefragt?
+4. Modellaufrufe, Tool-Aufrufe und Zeit beobachten; keine Einzelmessung verallgemeinern.
 
-<div class="callout">MCP erweitert, wer eine Funktion anfragen kann; es darf nicht erweitern, was diese Funktion tun darf.</div>
+<!-- 6 Min. inklusive Umschalten und Diskussion. Fallback ohne Live-API: Anhand der beiden Flussdiagramme den erwarteten Ablauf und die Rückfrage erklären. -->
 
 ---
-layout: section
+
+# Wie würde man die Ansätze evaluieren?
+
+- Gleiche Anfragen und gleicher gefälschter Hue-Katalog für beide Ansätze.
+- Klare, mehrdeutige, ungültige und zusammengesetzte Anfragen sowie Follow-ups testen.
+- Korrektheit und sichere Rückfragen zuerst messen, danach Aufrufe, Latenz und Kosten.
+- Modellantworten variieren: Fälle wiederholen; Pläne prüfen, ohne Geräte zu steuern.
+
+<!-- 2 Min.: Die Offline-Tests prüfen deterministische Regeln. Für einen Live-Modellvergleich gibt es derzeit keinen fertigen Evaluationsrunner. -->
+
 ---
 
 # Takeaways

@@ -3,7 +3,6 @@
             to bottom right,
             white, white 49.9%,
             orange 50.1%, orange);
-    color: white;
 }
 
 .slidev-layout:not(.cover) {
@@ -11,6 +10,14 @@
     padding-bottom: 55px;
 }
 
+.slidev-layout.section {
+    background: lightgray;
+}
+
+.slidev-layout.section .text-center {
+    text-align: left;
+    width: 100%;
+}
 
 .slidev-layout h1 {
     font-size: 46px;
@@ -36,6 +43,12 @@
     width: 100%;
     max-height: 350px;
     object-fit: contain;
+}
+
+/* reset funny default behaviour */
+.slidev-layout.default h1 + p {
+    opacity: 1;
+    margin-top: 0;
 }
 
 .callout {

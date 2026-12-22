@@ -35,7 +35,7 @@ The agent can list resources first, then use a returned ID with an appropriate c
 
 ## Tests
 
-The dedicated MCP test project uses a fake Hue service and never require a Bridge:
+The dedicated MCP test project uses a fake Hue service and does not require a Bridge:
 
 ```sh
 dotnet test src/HuePilot.Mcp.Tests/HuePilot.Mcp.Tests.csproj
