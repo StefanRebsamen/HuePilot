@@ -2,11 +2,23 @@ using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using HuePilot.Application.IntentParsing;
 using Microsoft.Extensions.Logging;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Tests;
 
 public sealed class OpenAiStructuredIntentParserTests
 {
+    [Fact]
+    public void CreateOptions_RequestsJsonWithoutStoringResponses()
+    {
+        var options = OpenAiStructuredIntentParser.CreateOptions("test-model", []);
+
+        Assert.False(options.StoredOutputEnabled);
+        Assert.Equal(ResponseTextFormat.CreateJsonObjectFormat().Kind, options.TextOptions.TextFormat.Kind);
+    }
+
     [Fact]
     public void ParseIntents_UnresolvableProposal_LogsSanitizedClarificationOutcome()
     {

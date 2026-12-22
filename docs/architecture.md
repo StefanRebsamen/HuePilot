@@ -13,7 +13,7 @@ flowchart LR
     HueService --> Bridge[Hue Bridge API v2]
 
     Conversation --> Parser[IIntentParser]
-    Parser --> Provider[Structured output or tool-calling provider]
+    Parser --> Provider[OpenAI Responses API<br/>JSON output or tool calling]
     Provider -->|untrusted proposal| Resolver[HueIntentResolver]
     Resolver -->|catalog-grounded HueIntent or clarification| Conversation
 
@@ -23,7 +23,7 @@ flowchart LR
 
 - The browser never receives Bridge credentials or calls the Bridge directly.
 - `IHueService` is the sole Hue boundary. It can use the real Bridge adapter or the in-memory demo implementation.
-- `IIntentParser` isolates provider-specific structured output and tool-calling behavior.
+- `IIntentParser` isolates provider-specific structured output and tool-calling behavior. Both OpenAI parsers use the Responses API with provider response storage disabled; the tool loop carries output items and encrypted reasoning context in memory between turns.
 - `HueIntentResolver` converts provider claims into IDs from the current, server-discovered catalog or returns a clarification.
 - `HueActionValidator` owns the final allowlist and value checks before a mutation can execute.
 
@@ -45,7 +45,7 @@ flowchart TD
     Execute --> Result[Show completion result]
 ```
 
-`ListResources` and clarification requests do not create mutation actions. Status requests read the resolved resource through `IHueService`; only allowed mutation actions proceed to execution.
+The current UI displays a valid mutation plan and executes it without a separate confirmation step. `ListResources` and clarification requests do not create mutation actions. Status requests read the resolved resource through `IHueService`; only allowed mutation actions proceed to execution.
 
 ## Validation pipeline
 

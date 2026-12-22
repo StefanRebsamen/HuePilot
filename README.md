@@ -45,7 +45,7 @@ flowchart LR
 
 ```
 
-The model proposes; HuePilot resolves discovered resources and validates every action before execution. Validation runs deterministic per-action checks followed by cross-action batch checks. A multi-action request is atomic at the validation boundary: if any action or batch rule fails, HuePilot executes none of the request; otherwise actions execute sequentially. The chat can switch between structured JSON output and tool calling, and optionally displays the model exchange in expandable technical details.
+The model proposes; HuePilot resolves discovered resources and validates every action before execution. Validation runs deterministic per-action checks followed by cross-action batch checks. A multi-action request is atomic at the validation boundary: if any action or batch rule fails, HuePilot executes none of the request; otherwise actions execute sequentially. The chat can switch between structured JSON output and tool calling; both use the OpenAI Responses API with server-side response storage disabled. The model exchange can optionally be displayed in expandable technical details.
 
 See the [architecture guide](docs/architecture.md) for the detailed request, proposal-resolution, and validation flows.
 

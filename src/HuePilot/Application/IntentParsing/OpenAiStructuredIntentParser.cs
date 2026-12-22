@@ -3,7 +3,9 @@ using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAI.Chat;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Application.IntentParsing;
 
@@ -61,10 +63,12 @@ public sealed class OpenAiStructuredIntentParser(
             ResetDiagnostics();
             var client = CreateClient();
             var messages = CreateMessages(request, history, availableResources);
-            var completion = await client.CompleteChatAsync(messages, CreateOptions(), cancellationToken);
+            var completion = await client.CreateResponseAsync(CreateOptions(Model, messages), cancellationToken);
             LastModelCallCount = 1;
+            if (completion.Value.Status != ResponseStatus.Completed)
+                throw new InvalidOperationException("The AI provider returned an incomplete response.");
 
-            var json = completion.Value.Content.FirstOrDefault()?.Text ??
+            var json = completion.Value.GetOutputText() ??
                        throw new InvalidOperationException("The AI provider returned no intent.");
             LastConversationLog = $"User request:\n{request}\n\nModel response:\n{json}";
             var intents = ParseIntents(json, request, availableResources, _resolverLogger);
@@ -93,12 +97,12 @@ public sealed class OpenAiStructuredIntentParser(
     }
 
     /// <summary>Builds the model messages from the request, history, and Hue catalog.</summary>
-    private static List<ChatMessage> CreateMessages(string request, IReadOnlyList<ChatTurn> history,
+    private static List<ResponseItem> CreateMessages(string request, IReadOnlyList<ChatTurn> history,
         IReadOnlyList<HueResource> availableResources)
     {
         var messages = CreateConversationMessages(SystemPrompt, history);
         // The catalog is supplied as data in the final user message rather than as a model-accessible service. This
-        // lets ChatClient send the context needed for name resolution without granting the model Bridge access.
+        // supplies context for name resolution without granting the model Bridge access.
         var groups = availableResources.OfType<HueResourceGroup>().ToArray();
         var catalog = JsonSerializer.Serialize(availableResources.Select(resource => new
         {
@@ -107,14 +111,18 @@ public sealed class OpenAiStructuredIntentParser(
             groups = FindContainingGroups(groups, resource.Id)
                 .Select(group => new { group.Id, group.Name, group.Type })
         }));
-        messages.Add(new UserChatMessage($"Available Hue resources: {catalog}\nLatest request: {request}"));
+        messages.Add(ResponseItem.CreateUserMessageItem($"Available Hue resources: {catalog}\nLatest request: {request}"));
         return messages;
     }
 
     /// <summary>Creates options that require JSON object responses.</summary>
-    private static ChatCompletionOptions CreateOptions()
+    internal static CreateResponseOptions CreateOptions(string model, IEnumerable<ResponseItem> messages)
     {
-        return new ChatCompletionOptions { ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat() };
+        return new CreateResponseOptions(model, messages)
+        {
+            StoredOutputEnabled = false,
+            TextOptions = new ResponseTextOptions { TextFormat = ResponseTextFormat.CreateJsonObjectFormat() }
+        };
     }
 
     /// <summary>Deserializes the model response into one or more Hue intents.</summary>

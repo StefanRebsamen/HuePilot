@@ -4,7 +4,9 @@ using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using HuePilot.Application.IntentParsing;
-using OpenAI.Chat;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Tests;
 
@@ -25,9 +27,9 @@ public sealed class OpenAiIntentParserBaseTests
             typeof(OpenAiStructuredIntentParser).GetMethod("CreateMessages",
                 BindingFlags.Static | BindingFlags.NonPublic)!;
         var messages =
-            Assert.IsType<List<ChatMessage>>(createMessages.Invoke(null,
+            Assert.IsType<List<ResponseItem>>(createMessages.Invoke(null,
                 ["Desk lamp on", Array.Empty<ChatTurn>(), resources]));
-        var message = Assert.IsType<UserChatMessage>(messages[^1]);
+        var message = Assert.IsAssignableFrom<MessageResponseItem>(messages[^1]);
         var catalog = message.Content.Single().Text.Split('\n')[0]["Available Hue resources: ".Length..];
         using var document = JsonDocument.Parse(catalog);
         var matchingLights = document.RootElement.EnumerateArray()
@@ -50,13 +52,13 @@ public sealed class OpenAiIntentParserBaseTests
         var messages = TestIntentParser.CreateMessages("system", history);
 
         Assert.Equal(13, messages.Count);
-        Assert.IsType<SystemChatMessage>(messages[0]);
-        Assert.DoesNotContain(messages, message => message.Content.Any(content => content.Text == "message 1"));
-        Assert.DoesNotContain(messages, message => message.Content.Any(content => content.Text == "message 2"));
+        Assert.Equal(MessageRole.System, Assert.IsAssignableFrom<MessageResponseItem>(messages[0]).Role);
+        Assert.DoesNotContain(messages, message => ((MessageResponseItem)message).Content.Any(content => content.Text == "message 1"));
+        Assert.DoesNotContain(messages, message => ((MessageResponseItem)message).Content.Any(content => content.Text == "message 2"));
         Assert.Contains(messages,
-            message => message is UserChatMessage && message.Content.Any(content => content.Text == "message 13"));
+            message => message is MessageResponseItem { Role: MessageRole.User } item && item.Content.Any(content => content.Text == "message 13"));
         Assert.Contains(messages,
-            message => message is AssistantChatMessage && message.Content.Any(content => content.Text == "message 14"));
+            message => message is MessageResponseItem { Role: MessageRole.Assistant } item && item.Content.Any(content => content.Text == "message 14"));
     }
 
     private sealed class TestIntentParser : OpenAiIntentParserBase
@@ -65,7 +67,7 @@ public sealed class OpenAiIntentParserBaseTests
         {
         }
 
-        public static List<ChatMessage> CreateMessages(string systemPrompt, IReadOnlyList<ChatTurn> history)
+        public static List<ResponseItem> CreateMessages(string systemPrompt, IReadOnlyList<ChatTurn> history)
         {
             return CreateConversationMessages(systemPrompt, history);
         }

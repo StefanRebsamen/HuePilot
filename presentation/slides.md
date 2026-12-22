@@ -97,7 +97,7 @@ Bridge fungiert als Zentrale eines Hue Setups
 
 - Blazor-Applikation, um zu Hause via Text-Eingaben die Lichter anzusteuern
 - privates 'Bastelprojekt' und Spielwiese, *nicht für produktiven Einsatz gedacht*
-- verwendet OpenAI gpt-4.1-mini als LLM
+- verwendet die OpenAI Responses API; das Modell ist konfigurierbar
 
 </div>
 
@@ -183,13 +183,16 @@ user       Available Hue resources: [Katalog als JSON]
 
 ```csharp
 var messages = CreateConversationMessages(SystemPrompt, history);
-messages.Add(new UserChatMessage(
+messages.Add(ResponseItem.CreateUserMessageItem(
     $"Available Hue resources: {catalog}\nLatest request: {request}"));
 
-var options = new ChatCompletionOptions {
-    ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat()
+var options = new CreateResponseOptions(model, messages) {
+    StoredOutputEnabled = false,
+    TextOptions = new ResponseTextOptions {
+        TextFormat = ResponseTextFormat.CreateJsonObjectFormat()
+    }
 };
-var completion = await client.CompleteChatAsync(messages, options, ct);
+var response = await client.CreateResponseAsync(options, ct);
 ```
 
 JSON-Modus verlangt ein JSON-Objekt; das `intents`-Format wird per Prompt beschrieben und anschliessend in der Anwendung
@@ -264,19 +267,21 @@ folgt bei Bedarf der nächste Modellaufruf.
 # Tool-Calling: Tools registrieren und Schleife steuern
 
 ```csharp
-var options = new ChatCompletionOptions { AllowParallelToolCalls = true };
-options.Tools.Add(LookupResourcesTool);
-options.Tools.Add(ProposeActionTool);
-
 for (var turn = 0; turn < 8; turn++) {
-    var response = await client.CompleteChatAsync(messages, options, ct);
-    // Tool-Calls lokal verarbeiten, ToolChatMessages hinzufügen
-    // oder bei Textantwort / Rückfrage beenden
+    var options = new CreateResponseOptions(model, messages) {
+        ParallelToolCallsEnabled = true, StoredOutputEnabled = false
+    };
+    options.Tools.Add(LookupResourcesTool);
+    options.Tools.Add(ProposeActionTool);
+    options.IncludedProperties.Add(
+        IncludedResponseProperty.ReasoningEncryptedContent);
+    var response = (await client.CreateResponseAsync(options, ct)).Value;
+    // Output-Items übernehmen; Tool-Calls lokal verarbeiten und
+    // zugehörige FunctionCallOutput-Items hinzufügen
 }
 ```
 
-Die Tool-Definitionen enthalten Namen, Beschreibungen und JSON-Argument-Schemas. Der System-Prompt verlangt vorherige
-Lookups; die Anwendung löst Vorschläge gegen den Katalog auf.
+Die Speicherung der Responses-Objekte beim Provider ist deaktiviert. Output-Items und verschlüsselter Reasoning-Kontext bleiben für die Tool-Schleife im Speicher. Der System-Prompt verlangt Lookups; die Anwendung prüft Vorschläge gegen den Katalog.
 
 <!-- 2 Min.: Vereinfachter Code; maximal 25 Ressourcen und 25 Gruppen pro Lookup. Bei ungültigem Vorschlag endet die Planung mit einer Rückfrage. -->
 

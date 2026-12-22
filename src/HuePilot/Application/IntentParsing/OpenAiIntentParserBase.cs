@@ -1,7 +1,9 @@
 using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
-using OpenAI.Chat;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Application.IntentParsing;
 
@@ -31,7 +33,7 @@ public abstract class OpenAiIntentParserBase : IIntentParser
     }
 
     /// <summary>Creates the configured OpenAI chat client.</summary>
-    protected ChatClient CreateClient()
+    protected ResponsesClient CreateClient()
     {
         var apiKey = _configuration["OpenAI:ApiKey"] ?? _configuration["OPENAI_API_KEY"];
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -40,23 +42,25 @@ public abstract class OpenAiIntentParserBase : IIntentParser
                 "OpenAI is not configured. Set the OpenAI:ApiKey user secret to enable AI requests.");
         }
 
-        return new ChatClient(_configuration["OpenAI:Model"] ?? _configuration["OPENAI_MODEL"] ?? "gpt-4.1-mini",
-            apiKey);
+        return new ResponsesClient(apiKey);
     }
 
+    /// <summary>The configured provider model.</summary>
+    protected string Model => _configuration["OpenAI:Model"] ?? _configuration["OPENAI_MODEL"] ?? "gpt-6-luna";
+
     /// <summary>Builds the common system and recent conversation messages.</summary>
-    protected static List<ChatMessage> CreateConversationMessages(string systemPrompt, IReadOnlyList<ChatTurn> history)
+    protected static List<ResponseItem> CreateConversationMessages(string systemPrompt, IReadOnlyList<ChatTurn> history)
     {
-        var messages = new List<ChatMessage> { new SystemChatMessage(systemPrompt) };
+        var messages = new List<ResponseItem> { ResponseItem.CreateSystemMessageItem(systemPrompt) };
         foreach (var turn in history.TakeLast(MaxHistoryTurns))
         {
             switch (turn.Role)
             {
                 case "user":
-                    messages.Add(new UserChatMessage(turn.Content));
+                    messages.Add(ResponseItem.CreateUserMessageItem(turn.Content));
                     break;
                 case "assistant":
-                    messages.Add(new AssistantChatMessage(turn.Content));
+                    messages.Add(ResponseItem.CreateAssistantMessageItem(turn.Content, null));
                     break;
             }
         }

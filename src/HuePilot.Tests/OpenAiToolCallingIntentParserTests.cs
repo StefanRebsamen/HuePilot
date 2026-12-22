@@ -4,11 +4,25 @@ using HuePilot.Application.Hue;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using HuePilot.Application.IntentParsing;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Tests;
 
 public sealed class OpenAiToolCallingIntentParserTests
 {
+    [Fact]
+    public void CreateOptions_DisablesStorageAndEnablesTools()
+    {
+        var options = OpenAiToolCallingIntentParser.CreateOptions("test-model", []);
+
+        Assert.False(options.StoredOutputEnabled);
+        Assert.True(options.ParallelToolCallsEnabled);
+        Assert.Equal(2, options.Tools.Count);
+        Assert.Contains(IncludedResponseProperty.ReasoningEncryptedContent, options.IncludedProperties);
+    }
+
     private const string DeskUuid = "1f4a3e82-0d92-4a22-860a-095ab64d0791";
     private const string CeilingUuid = "a4479e32-4a2e-40ec-89d9-65c8456736f9";
     private const string KitchenDeskUuid = "490f124b-0943-402d-9494-b138a82d4ca1";

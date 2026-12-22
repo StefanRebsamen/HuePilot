@@ -5,7 +5,9 @@ using HuePilot.Application.Chat;
 using HuePilot.Application.Hue.Models;
 using HuePilot.Application.Hue.Models.Intents;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAI.Chat;
+using OpenAI.Responses;
+
+#pragma warning disable OPENAI001
 
 namespace HuePilot.Application.IntentParsing;
 
@@ -46,17 +48,15 @@ public sealed class OpenAiToolCallingIntentParser(
                                         For requests naming multiple targets, call propose_hue_action once per target in the same tool-call response, then finish the planning turn without asking again.
                                         """;
 
-    private static readonly ChatTool LookupResourcesTool = ChatTool.CreateFunctionTool("lookup_resources",
-        "Search the available Hue rooms, zones, lights, and scenes. Use this to find an exact resource ID before proposing an action.",
+    private static readonly ResponseTool LookupResourcesTool = ResponseTool.CreateFunctionTool("lookup_resources",
         BinaryData.FromString("""
                               {"type":"object","properties":{"query":{"type":"string","description":"Light, room, zone, or scene name; or an empty string to browse."},"resourceType":{"type":"string","enum":["all","room","zone","light","scene"]},"groupName":{"type":"string","description":"Optional exact room/zone name that owns the requested lights or scenes."},"groupId":{"type":"string","description":"Optional exact opaque room/zone ID returned as a matchedGroups ID."}},"required":["query","resourceType","groupName","groupId"],"additionalProperties":false}
-                              """), false);
+                              """), false, "Search the Hue resource catalog before proposing an action.");
 
-    private static readonly ChatTool ProposeActionTool = ChatTool.CreateFunctionTool("propose_hue_action",
-        "Propose one validated Hue action or resource-list request for a resource returned by lookup_resources. This only plans the action; it never changes a light.",
+    private static readonly ResponseTool ProposeActionTool = ResponseTool.CreateFunctionTool("propose_hue_action",
         BinaryData.FromString("""
                               {"type":"object","properties":{"operation":{"type":"string","enum":["GetStatus","ListResources","TurnOn","TurnOff","SetBrightness","SetColor","ActivateScene"]},"targetId":{"type":["string","null"],"description":"Exact opaque ID for actions; null for lists."},"targetName":{"type":["string","null"],"description":"Exact resource name for actions; null for lists."},"targetType":{"type":["string","null"],"enum":["room","zone","light","scene",null]},"targetGroupId":{"type":["string","null"],"description":"Associated room/zone ID when the user's request specifies one; otherwise null."},"brightnessPercent":{"type":["integer","null"]},"color":{"type":["string","null"]}},"required":["operation","targetId","targetName","targetType","targetGroupId","brightnessPercent","color"],"additionalProperties":false}
-                              """), false);
+                              """), false, "Propose an action for validation; never changes lights.");
 
     // Diagnostics are reset for every ParseAsync call and are never used as conversation memory.
     private readonly StringBuilder _conversationLog = new();
@@ -89,7 +89,7 @@ public sealed class OpenAiToolCallingIntentParser(
         {
             ResetState(request);
             var resolver = new HueIntentResolver(availableResources, request, logger: _resolverLogger);
-            var intents = await RunPlanningLoopAsync(CreateClient(), CreateMessages(request, history), CreateOptions(),
+            var intents = await RunPlanningLoopAsync(CreateClient(), CreateMessages(request, history), Model,
                 resolver, availableResources, cancellationToken);
             var resolved = resolver.CheckCompleteGroupSelection(intents);
             _logger.LogInformation(
@@ -120,40 +120,49 @@ public sealed class OpenAiToolCallingIntentParser(
     }
 
     /// <summary>Builds the model messages from the request and recent conversation.</summary>
-    private static List<ChatMessage> CreateMessages(string request, IReadOnlyList<ChatTurn> history)
+    private static List<ResponseItem> CreateMessages(string request, IReadOnlyList<ChatTurn> history)
     {
         var messages = CreateConversationMessages(SystemPrompt, history);
-        messages.Add(new UserChatMessage(request));
+        messages.Add(ResponseItem.CreateUserMessageItem(request));
         return messages;
     }
 
     /// <summary>Creates options that expose the bounded catalog and proposal tools.</summary>
-    private static ChatCompletionOptions CreateOptions()
+    internal static CreateResponseOptions CreateOptions(string model, IEnumerable<ResponseItem> messages)
     {
-        var options = new ChatCompletionOptions { AllowParallelToolCalls = true };
+        var options = new CreateResponseOptions(model, messages)
+        {
+            ParallelToolCallsEnabled = true,
+            StoredOutputEnabled = false
+        };
         options.Tools.Add(LookupResourcesTool);
         options.Tools.Add(ProposeActionTool);
+        options.IncludedProperties.Add(IncludedResponseProperty.ReasoningEncryptedContent);
         return options;
     }
 
     /// <summary>Runs the bounded model and tool-call planning loop until it returns proposals or a clarification.</summary>
-    private async Task<IReadOnlyList<HueIntent>> RunPlanningLoopAsync(ChatClient client, List<ChatMessage> messages,
-        ChatCompletionOptions options, HueIntentResolver resolver, IReadOnlyList<HueResource> availableResources,
+    private async Task<IReadOnlyList<HueIntent>> RunPlanningLoopAsync(ResponsesClient client, List<ResponseItem> messages,
+        string model, HueIntentResolver resolver, IReadOnlyList<HueResource> availableResources,
         CancellationToken cancellationToken)
     {
         for (var turn = 0; turn < MaxModelTurns; turn++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var completion = await client.CompleteChatAsync(messages, options, cancellationToken);
+            var completion = await client.CreateResponseAsync(CreateOptions(model, messages), cancellationToken);
             LastModelCallCount++;
             var message = completion.Value;
+            if (message.Status != ResponseStatus.Completed)
+                throw new InvalidOperationException("The AI provider returned an incomplete response.");
 
-            if (message.ToolCalls.Count == 0)
+            var calls = message.OutputItems.OfType<FunctionCallResponseItem>().ToArray();
+            if (calls.Length == 0)
             {
-                return HandleTextResponse(message.Content.FirstOrDefault()?.Text);
+                return HandleTextResponse(message.GetOutputText());
             }
 
-            var terminalResponse = ProcessToolCalls(message.ToolCalls, messages, availableResources, resolver);
+            messages.AddRange(message.OutputItems);
+            var terminalResponse = ProcessToolCalls(calls, messages, availableResources, resolver);
             if (terminalResponse is not null)
             {
                 return terminalResponse;
@@ -180,10 +189,9 @@ public sealed class OpenAiToolCallingIntentParser(
     }
 
     /// <summary>Processes all calls in one model response while preserving their tool-message ordering.</summary>
-    private IReadOnlyList<HueIntent>? ProcessToolCalls(IReadOnlyList<ChatToolCall> toolCalls,
-        List<ChatMessage> messages, IReadOnlyList<HueResource> availableResources, HueIntentResolver resolver)
+    private IReadOnlyList<HueIntent>? ProcessToolCalls(IReadOnlyList<FunctionCallResponseItem> toolCalls,
+        List<ResponseItem> messages, IReadOnlyList<HueResource> availableResources, HueIntentResolver resolver)
     {
-        messages.Add(new AssistantChatMessage(toolCalls));
         foreach (var toolCall in toolCalls)
         {
             var terminalResponse = ProcessToolCall(toolCall, messages, availableResources, resolver);
@@ -197,7 +205,7 @@ public sealed class OpenAiToolCallingIntentParser(
     }
 
     /// <summary>Processes one catalog lookup or action proposal without giving the model Bridge access.</summary>
-    private IReadOnlyList<HueIntent>? ProcessToolCall(ChatToolCall toolCall, List<ChatMessage> messages,
+    private IReadOnlyList<HueIntent>? ProcessToolCall(FunctionCallResponseItem toolCall, List<ResponseItem> messages,
         IReadOnlyList<HueResource> availableResources, HueIntentResolver resolver)
     {
         LastToolCallCount++;
@@ -209,13 +217,13 @@ public sealed class OpenAiToolCallingIntentParser(
         {
             var result = LookupResources(arguments, availableResources);
             _conversationLog.Append("Tool result:").AppendLine().Append(result).AppendLine().AppendLine();
-            messages.Add(new ToolChatMessage(toolCall.Id, result));
+            messages.Add(ResponseItem.CreateFunctionCallOutputItem(toolCall.CallId, result));
             return null;
         }
 
         if (toolCall.FunctionName != "propose_hue_action")
         {
-            messages.Add(new ToolChatMessage(toolCall.Id, "Unsupported tool. Use only the tools provided."));
+            messages.Add(ResponseItem.CreateFunctionCallOutputItem(toolCall.CallId, "Unsupported tool. Use only the tools provided."));
             return null;
         }
 
@@ -226,7 +234,7 @@ public sealed class OpenAiToolCallingIntentParser(
         }
 
         _proposedIntents.Add(proposal);
-        messages.Add(new ToolChatMessage(toolCall.Id, "Proposal accepted for application validation."));
+        messages.Add(ResponseItem.CreateFunctionCallOutputItem(toolCall.CallId, "Proposal accepted for application validation."));
         return null;
     }
 
